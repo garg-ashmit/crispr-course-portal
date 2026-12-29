@@ -1,0 +1,124 @@
+CONTENT-PORTAL RUNBOOK        how to install and run it on any Linux server
+=====================================================================================================================
+WHAT RUNS   compose project "content-portal", folder /opt/content-portal
+  web       pages, /v1 API, sends events, asks the ledger for tokens, listens to user.deleted      published on BIND_ADDR:18100
+  workers   virus scan, A4 rebuild, footer, reading (OCR). Files are opened in a sandbox           clamav  virus scanner
+  db        PostgreSQL 17, database "content"      garage  file storage, buckets quarantine and published      migrate  runs once per release
+  Nothing else is published. Needs the network crisper-shared with the message broker (name crisper-broker), and Crispr One.
+
+START FROM NOTHING
+  Needs: Linux, Docker with compose, a RabbitMQ broker with what BROKER below lists, a broker user "content-portal" (queues content-portal. and content-workers.),
+  an OpenID Connect provider ("Crispr One" in these texts) with a public client "content-portal" (PKCE; redirect <address>/auth/callback, sign-out <address>/).
+  1. The code of ONE commit into the folder /opt/content-portal, for example with git archive <commit>.
+  2. On the server. The lines with "$" are run word for word in CI on an empty machine (job "from-nothing"), with these values:
+       COMMIT the commit   BASE_URL https://library.example.org   ISSUER https://login.example.org   ISSUER_INSIDE http://10.0.0.10:18080
+       ADDRESS 10.0.0.20 (own internal address; a gate with TLS stands in front)   AMQP_URL from the broker's operator
+     $ cd deploy
+     $ ./setup.sh "$COMMIT" || [ $? = 3 ]                                     # makes all secrets, then names the settings it still needs
+     $ printf %s "$BASE_URL"      | ./set-env.sh PUBLIC_BASE_URL
+     $ printf %s "$ISSUER"        | ./set-env.sh OIDC_ISSUER
+     $ printf %s "$ISSUER_INSIDE" | ./set-env.sh OIDC_BACKCHANNEL_URL
+     $ printf %s "$ADDRESS"       | ./set-env.sh BIND_ADDR
+     $ printf %s "$AMQP_URL"      | ./set-env.sh AMQP_URL
+     $ ./setup.sh "$COMMIT"
+     $ ./check.sh --wait                                                      # first start: about 5 minutes, the scanner loads its signatures
+     $ ./backup.sh
+  3. Nightly backup at 02:40:
+       (paths in the two files: /opt/content-portal)   sudo cp deploy/systemd/content-portal-backup.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now content-portal-backup.timer
+  4. During a trial:   printf %s "Trial: everything here is deleted before the real start." | ./set-env.sh NOTICE && ./setup.sh
+
+EVERY DAY
+  Is it well?      ./check.sh                          Logs     docker compose -p content-portal logs -f web        (JSON; user ids, never names)
+  New settings     ./set-env.sh NAME, then ./setup.sh   New code (setup stage)   step 1, then ./setup.sh <commit>
+  Stop / start     docker compose -p content-portal stop / start          Remove    ... down      (down -v DESTROYS all data)
+
+RELEASES    Start the long test by hand first (Actions, ci, Run workflow: about 15 minutes), then the workflow "release": it builds and scans the images and puts them into this repository's packages.
+  With IMAGE_REPO=ghcr.io/<account>/<repository>/content-portal in .env the server pulls them:   deploy/release.sh <new commit> <old commit>
+WAY BACK    ./release.sh <old commit> <new commit>  (or in the setup stage: step 1 and setup.sh with the old commit). The database stays as it is: changes only add,
+  the old version runs on the new tables. Rehearsed in the long test. Undoing a table change itself: npm run migrate -- down, tried in CI, not needed for a way back.
+
+BACKUP      ./backup.sh  -> ~/backups/content-portal (or BACKUP_DIR): db/ 14 days of dumps, files/ every stored file once, with checksums.
+  A file deleted in the app leaves files/ 14 days later (KEEP_DAYS; gone.tsv has the day it was first missed). People deleted after a dump was made come back with it: after a restore ask
+  Crispr One to send user.deleted for them again.
+RESTORE     new machine: START FROM NOTHING up to check.sh, then   ./restore.sh <folder>     over existing data: REPLACE=yes ./restore.sh <folder>
+  .env is not in the backup and is not needed: a new machine has new secrets. Everybody signs in again. Tried in the long test, with a deleted installation.
+
+SETTINGS (deploy/.env, mode 600; change with set-env.sh)                                              secret  how it is made / changed
+  PUBLIC_BASE_URL          https://library.example.org       address people use                               by hand
+  OIDC_ISSUER              https://login.example.org          Crispr One, as browsers see it                   by hand
+  OIDC_BACKCHANNEL_URL     http://10.0.0.10:18080         Crispr One, as this server reaches it            by hand (an address: containers do not read the server's hosts file)
+  BIND_ADDR                10.0.0.20                          own address of the server; empty = 127.0.0.1         by hand, never 0.0.0.0
+  AMQP_URL                 amqp://content-portal:...@crisper-broker:5672/                             SECRET  broker's init script; change: run it again, set-env.sh, setup.sh
+  LEDGER_MODE              off | http                         off: tokens wait and are paid later, once        by hand
+  LEDGER_URL               http://10.0.0.10:18081         LEDGER_TOKEN_URL  http://10.0.0.10:18080/oidc/token      LEDGER_CLIENT_ID  content-portal-ledger
+  LEDGER_CLIENT_SECRET                                                                                SECRET  from the login provider; change: there, then set-env.sh
+  NOTICE                   text of a band on every page       IMAGE_REPO, IMAGE_TAG  which images             BACKUP_DIR  where backups go
+  WORKERS_CPUS             6       processors the workers may use (not more than the machine has)              SLOW_LANE_MIN_FREE_MEMORY  3221225472
+  SLOW_LANE_MAX_LOAD_PERCENT 80      reading (OCR) waits while the processors are busier than this (average of 5 minutes)
+  OIDC_CLIENT_ID content-portal | OIDC_AUDIENCE urn:crisper:api | HOME_URL (default: Crispr One) | SESSION_RECHECK_SECONDS 3000 | MAX_FORM_UPLOAD_BYTES 52428800
+  APP_ENV                  setup   first part of storage keys; "production" is strict even on localhost        MODERATION_REQUIRES_MFA true | LOG_LEVEL info
+  POSTGRES_PASSWORD CONTENT_MIGRATE_PASSWORD CONTENT_APP_PASSWORD CONTENT_RO_PASSWORD                 SECRET  setup.sh. Change: delete the line, ./setup.sh stops at the login; then
+                             docker compose -p content-portal exec db psql -U postgres  and  \password <role>  with the new value (postgres needs none inside its container)
+  S3_ACCESS_KEY S3_SECRET_KEY                                                                         SECRET  setup.sh. Change: garage key delete content-portal, delete both lines, setup.sh
+  GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN                                                                SECRET  setup.sh. Change: delete the line, setup.sh
+  At any address except http://localhost the app REFUSES to start with: no https, a stand-in login, no second factor for moderators, browsing without sign-in, no virus scan,
+  the stub ledger, the operator's broker user.
+
+SIGN-IN     code flow + PKCE; session 8 hours in the database (cookie __Host-cp_session). Every 50 minutes the app asks Crispr One again: new roles are taken over, a refusal signs the
+  person out. Crispr One not reachable: reading goes on, moderating stops after 100 minutes. The refresh token is stored encrypted with a key from the person's cookie.
+BELL        unread notices of Crispr One's inbox, asked by the server with the person's access token, kept 30 seconds. The token lives 10 minutes: after that the bell has no number until the
+  next check with Crispr One. No answer = no number, the page does not wait longer than 0.8 seconds.
+STAFF APP   GET /v1/moderation/summary: how much waits, for a page that shows all apps of a platform. Numbers only; needs an access token with role moderator and a second factor.
+  Let the gate answer 404 for /metrics and /v1/moderation/ from outside.
+
+EVENTS      sends upload.received approved rejected prepared failed.   listens: content-workers.upload-received (upload.received), content-portal.events (user.deleted).
+  Each has .retry and .dlq. A file that cannot be scanned is tried again every minute, 30 times. Then it lies in content-workers.upload-received.dlq: repair the cause and move the
+  messages back to the main queue (operator of the broker).
+BROKER      This app may CREATE nothing on the broker: its operator makes what is listed here; web and workers only check that it is there. deploy/test/broker-user.sh makes all of it for tests.
+  topic exchanges crisper.events and crisper.dlx    direct exchanges content-portal.retry and content-workers.retry
+  content-portal.events             gets user.deleted       retry after 30 s, 5 attempts
+  content-workers.upload-received   gets upload.received    retry after 60 s, 30 attempts (waits out a virus scanner that needs long to start)
+  Each queue has <queue>.retry (dead-letters back through the retry exchange) and <queue>.dlq (from crisper.dlx, key <queue>.dead). The user: configure nothing, write crisper.events
+  and the two retry exchanges, read the six queues, topic rights for the five events above.
+  Something missing or refused: they write it in the log and try again after 5 seconds, 10, 20, 40, then every minute; events wait in our database meanwhile.
+  check.sh then says FAIL for "web listens to the broker" or "workers reach the broker". The cure is on the broker's side; nothing has to be restarted here.
+  The waiting time of a retry is a setting of the retry queue, so the operator changes it.
+
+PERSONAL DATA
+  Stored: user id, name, e-mail (session only, 8 hours), student ID and name with every upload, votes, links, decisions of moderators (ids only). Logs: user id, never names, never addresses
+  with their query. PDF files carry the name and quote the student chose, and the student ID in the metadata; the upload window says so before the first upload.
+  How long: as long as the upload exists; unfinished uploads 1 day; backups 14 days here.
+  Deleting a person: Crispr One sends user.deleted. The app signs the person out, removes every file that is not published, takes name and student ID off the published ones, and the
+  workers print those PDFs again without them (a quote that contains the name goes too). Still to do: content_reprints_waiting on /metrics; it is 0 when all are done.
+  Word and PowerPoint files lose author, last changed by, manager, company and self-made fields in their properties, and the names at comments and tracked changes.
+  The ORIGINAL upload of a published PDF or picture is closed at once (moderators get "The original is gone") and deleted when the new copy was opened, has as many pages as before and was
+  read back from the store. It leaves the backup 14 days later. If the new copy is not right, the original stays, the log says why, and content_reprints_waiting does not go to 0.
+  NOT covered: what somebody wrote in the text or on the pages, and names inside a file that is embedded in a Word or PowerPoint file (an Excel table). By hand: a moderator can take a file down only in the database today.
+
+YOUR COLLEGE   The repository holds an example: six engineering branches, their courses and a few syllabus modules. Yours goes into deploy/.env and the database.
+  STUDENT_ID_PREFIX        ST      a student ID is prefix, two digits of the year, three letters of the branch, three digits: ST23CSE042
+  STUDENT_MAIL_DOMAIN      students.example.org      only an address here proves a student ID: st23cse042@students.example.org
+  COLLEGE_NAMES            what stands at the top of question papers; several: with ";" between them. Helps to find where a paper begins in a file with many
+  Courses, semesters, modules: tables catalogue.courses, course_offerings, modules, by an SQL file:   docker compose -p content-portal exec -T db psql -U postgres -d content < my-college.sql
+  Branches and the plan of the grade calculator: src/catalogue/plan.ts, src/catalogue/service.ts, and the CHECK of course_offerings.programme.
+  Official documents (schemes, syllabi): deploy/official/<id>.pdf with a row in catalogue.documents, and catalogue.syllabi for the pages of a course. Without them the pages offer none.
+  Logo: public/assets/logo-*.png is the club's and not free to use (NOTICE).
+
+IMPORT OF OLD FILES   the program never publishes: ClamAV first, then quarantine and the workers, then a moderator
+  Look only, changes nothing:
+       cd /opt/content-portal/deploy && mkdir -p ~/import-report
+       docker compose -p content-portal run --rm --no-deps --user "$(id -u):$(id -g)" -v /data/old-files:/import:ro -v ~/import-report:/report web node dist/tools/import.js --root /import \
+         --set papers --set older-papers --out /report
+  Expected names: <branch>/<COURSE>/<2023-24>/<COURSE>_<S1|S2|MidSem|EndSem>.pdf. Sets are in order of trust.
+  The report (.csv) has one line per file: take, double (same file), other copy (same exam, another scan: a person compares), ask (course, year or exam not clear), excluded, refused.
+  Then the same with  --apply  (first with --limit 20). Can be repeated: what is in the app is not taken twice. At most 5 files wait in front of students' uploads.
+  Course folders: --material /import/map.csv   lines  folder;course;type;year      Never taken: paths with a student ID, the folders in IMPORT_NEVER ("Textbooks;Paid courses").
+  IMPORT_ONLY_PAPERS: courses where only files named like a paper are taken. Imported files earn nobody tokens and send no messages.
+
+NEEDS       about 4 GB of memory at most, 8 GB recommended; every uploaded MB needs about 3 MB of disk, plus as much again for the backup folder. At the limit: a container that uses too much memory is stopped by Docker and starts again; a file it worked on is taken up again. Reading (OCR) pauses
+  below 3 GB of free memory, above 88 % disk or above 80 % processor load; a file is then shown to moderators after 15 minutes anyway. A full disk: uploads fail with an error, published files stay readable.
+INTERNET    only database.clamav.net (virus signatures, HTTPS). While building on the server also: Docker Hub, npm, PyPI, Debian and Alpine mirrors.
+
+LAPTOP      cp .env.example .env ; npm ci ; npm run migrate -- up ; npm run dev       Tests: npm test (TEST_DATABASE_URL=<empty migrated database> for all), cd workers && pytest
+  To try it as a person (podman): deploy/test/try.sh start, then try-fill.py; http://localhost:18100, sign-in page with three people, files in deploy/test/samples. Also: stop, remove, delete student
+  Whole app with stand-ins: docker network create --subnet 172.30.2.0/24 crisper-shared ; docker compose -f deploy/test/stand-ins.yml up -d --wait ; then as in .github/workflows/ci.yml

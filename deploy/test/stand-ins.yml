@@ -1,0 +1,16 @@
+# LAPTOP AND CI ONLY, never on a server: a throwaway message broker and a login where anybody can be anybody. Network crisper-shared, project cp-stand-ins.
+name: cp-stand-ins
+services:
+  rabbitmq:
+    image: docker.io/library/rabbitmq:4.4.2-alpine@sha256:8080b109cf21c965a4bc0015e93b1b64c07f435b1586a959990f7de742934b43
+    healthcheck: { test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"], interval: 5s, timeout: 10s, retries: 40 }
+    mem_limit: 512m
+    networks: { crisper-shared: { aliases: [crisper-broker] } }
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
+    environment: { SERVER_PORT: "8181", JSON_CONFIG: '{"interactiveLogin":true}' }
+    ports: ["127.0.0.1:8181:8181"]
+    mem_limit: 384m
+    networks: { crisper-shared: { aliases: [oidc.localhost] } }
+networks:
+  crisper-shared: { external: true }

@@ -1,0 +1,220 @@
+# content-portal: web (UI + API + outbox relay + ledger worker + user.deleted), workers (file checks, A4 rebuild), ClamAV, its own Postgres and Garage.
+# Isolated compose project "content-portal": own network + the external "crisper-shared" (message broker, name crisper-broker).
+# Only the web port is published, on BIND_ADDR (127.0.0.1, or an internal address; never 0.0.0.0).
+# Every setting comes from deploy/.env: list and meaning in RUNBOOK.txt. First start: ./setup.sh     Remove: docker compose -p content-portal down   (-v destroys data)
+# Nobody is root, except for the one-shot garage-perms, which hands two empty folders to the user of Garage and ends.
+name: content-portal
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  pids_limit: 200
+
+services:
+  db:
+    image: &postgres docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    user: "70:70"
+    tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      CONTENT_MIGRATE_PASSWORD: ${CONTENT_MIGRATE_PASSWORD:?set in .env}
+      CONTENT_APP_PASSWORD: ${CONTENT_APP_PASSWORD:?set in .env}
+      CONTENT_RO_PASSWORD: ${CONTENT_RO_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db-init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro,z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d content"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 512m
+    cpus: 0.5
+    <<: *hardening
+    networks: [content-portal]
+
+  garage-perms:
+    image: *postgres
+    user: "0:0"
+    entrypoint: ["chown", "-R", "1000:1000", "/meta", "/data"]
+    volumes: ["garage-meta:/meta", "garage-data:/data"]
+    network_mode: none
+    restart: "no"
+    mem_limit: 64m
+    cpus: 0.5
+    <<: *hardening
+    cap_add: [CHOWN, DAC_OVERRIDE]
+
+  garage:
+    image: docker.io/dxflrs/garage:v1.0.1@sha256:a5706cf1f3d7b349ac5133ec59ad8181b709270b75e5f2fa7b3e1a5c07d67137
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      garage-perms: { condition: service_completed_successfully }
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set in .env}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set in .env}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro,z
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+    cpus: 0.5
+    <<: *hardening
+    networks: [content-portal]
+
+  # One-shot migration job (migrations run as a job, with their own database role).
+  migrate:
+    image: ${IMAGE_REPO:-content-portal}:${IMAGE_TAG:-local}
+    build: { context: .., dockerfile: Dockerfile }
+    command: ["node", "node_modules/node-pg-migrate/bin/node-pg-migrate.js", "-m", "migrations",
+              "--migration-file-language", "sql", "--database-url-var", "DATABASE_MIGRATE_URL", "--no-verbose", "up"]
+    environment:
+      DATABASE_MIGRATE_URL: postgres://content_migrate:${CONTENT_MIGRATE_PASSWORD}@db:5432/content
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+    mem_limit: 256m
+    cpus: 0.5
+    <<: *hardening
+    networks: [content-portal]
+
+  web:
+    image: ${IMAGE_REPO:-content-portal}:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      APP_ENV: ${APP_ENV:-setup}
+      NOTICE: ${NOTICE:-}
+      SERVICE_NAME: content-portal
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set in .env}
+      DATABASE_URL: postgres://content_app:${CONTENT_APP_PASSWORD}@db:5432/content
+      DATABASE_READ_URL: postgres://content_app:${CONTENT_APP_PASSWORD}@db:5432/content
+      OIDC_ISSUER: ${OIDC_ISSUER:?set in .env}
+      # where THIS SERVER reaches the issuer (an internal address); the browser always uses OIDC_ISSUER. Empty = the same address
+      OIDC_BACKCHANNEL_URL: ${OIDC_BACKCHANNEL_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-content-portal}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE-urn:crisper:api}
+      HOME_URL: ${HOME_URL:-${OIDC_ISSUER}/}
+      SESSION_RECHECK_SECONDS: ${SESSION_RECHECK_SECONDS:-3000}
+      MODERATION_REQUIRES_MFA: ${MODERATION_REQUIRES_MFA:-true}
+      S3_ENDPOINT: http://garage:3900
+      S3_REGION: garage
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
+      QUARANTINE_BUCKET: quarantine
+      PUBLISHED_BUCKET: published
+      AMQP_URL: ${AMQP_URL:?set in .env}
+      AMQP_EXCHANGE: crisper.events
+      PREP_MODE: workers
+      CLAMAV_HOST: clamav      # only for the import of old files (dist/tools/import.js)
+      # your college: RUNBOOK.txt
+      STUDENT_ID_PREFIX: ${STUDENT_ID_PREFIX:-}
+      STUDENT_MAIL_DOMAIN: ${STUDENT_MAIL_DOMAIN:-}
+      COLLEGE_NAMES: ${COLLEGE_NAMES:-}
+      IMPORT_NEVER: ${IMPORT_NEVER-Textbooks;Paid courses}
+      IMPORT_ONLY_PAPERS: ${IMPORT_ONLY_PAPERS:-}
+      OFFICIAL_DIR: /official
+      LEDGER_MODE: ${LEDGER_MODE:-off}
+      LEDGER_STUB_AMOUNT: ${LEDGER_STUB_AMOUNT:-3}
+      LEDGER_URL: ${LEDGER_URL:-}
+      LEDGER_TOKEN_URL: ${LEDGER_TOKEN_URL:-}
+      LEDGER_CLIENT_ID: ${LEDGER_CLIENT_ID:-}
+      LEDGER_CLIENT_SECRET: ${LEDGER_CLIENT_SECRET:-}
+      MAX_FORM_UPLOAD_BYTES: ${MAX_FORM_UPLOAD_BYTES:-52428800}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:18100:3000"
+    depends_on:
+      db: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    volumes: ["./official:/official:ro,z"]
+    tmpfs: [/tmp]
+    stop_grace_period: 20s
+    mem_limit: 512m
+    cpus: 1
+    <<: *hardening
+    networks: [content-portal, crisper-shared]
+
+  # Virus scanner. Downloads and updates its signatures itself (outbound HTTPS to database.clamav.net). First start takes a few minutes.
+  clamav:
+    image: docker.io/clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
+    restart: unless-stopped
+    entrypoint: ["/init-unprivileged"]
+    user: clamav
+    volumes:
+      - ./clamd.conf:/etc/clamav/clamd.conf:ro,z
+      - clamav-db:/var/lib/clamav
+    tmpfs: [/tmp, "/var/log/clamav:uid=100,gid=101", "/run/clamav:uid=100,gid=101"]
+    healthcheck:
+      test: ["CMD-SHELL", "[ \"$$(echo PING | nc -w 5 127.0.0.1 3310)\" = PONG ]"]   # the image's own check only tries IPv6
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 10m
+    mem_limit: 3g
+    cpus: 2
+    <<: *hardening
+    networks: [content-portal]
+
+  # Consumes upload.received; every file is parsed in a sandboxed child process (workers/content_workers/hardening.py).
+  workers:
+    image: ${IMAGE_REPO:-content-portal}-workers:${IMAGE_TAG:-local}
+    build: { context: ../workers, dockerfile: Dockerfile }
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SERVICE_NAME: content-workers
+      DATABASE_URL: postgres://content_app:${CONTENT_APP_PASSWORD}@db:5432/content
+      AMQP_URL: ${AMQP_URL:?set in .env}
+      S3_ENDPOINT: http://garage:3900
+      S3_REGION: garage
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set in .env}
+      QUARANTINE_BUCKET: quarantine
+      CLAMAV_HOST: clamav
+      # waits out a scanner that is still loading its signatures: 30 tries, one a minute (the minute is a setting of the retry queue, made by its operator)
+      MAX_ATTEMPTS: "30"
+      SANDBOX_MEMORY_BYTES: "1610612736"
+      SLOW_LANE_MIN_FREE_MEMORY: ${SLOW_LANE_MIN_FREE_MEMORY:-3221225472}   # OCR waits while the machine has less than 3 GB free
+      SLOW_LANE_MAX_LOAD_PERCENT: ${SLOW_LANE_MAX_LOAD_PERCENT:-80}         # ... or its processors are busier than this
+    depends_on:
+      db: { condition: service_healthy }
+      garage: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - worker-tmp:/work          # on disk, wiped after every job
+    tmpfs: [/tmp]
+    stop_grace_period: 60s
+    # Needs 5 threads for waiting uploaders at busy times. cpu_shares below the default 1024: when the machine is busy, every other app goes first.
+    mem_limit: 4g
+    cpus: ${WORKERS_CPUS:-6}
+    cpu_shares: 256
+    <<: *hardening
+    pids_limit: 400
+    networks: [content-portal, crisper-shared]
+
+volumes:
+  clamav-db:
+  worker-tmp:
+  pgdata:
+  garage-meta:
+  garage-data:
+
+networks:
+  content-portal:
+    # pinned, so that Docker never picks a range your network already uses
+    ipam:
+      config:
+        - subnet: ${SUBNET:-172.30.5.0/24}
+  crisper-shared:
+    external: true

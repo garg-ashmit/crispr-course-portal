@@ -1,0 +1,18 @@
+node_modules
+dist
+__pycache__/
+.pytest_cache/
+.venv/
+*.egg-info/
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+*.core
+DEPLOYED
+deploy/test/samples/
+# documents of a real college (RUNBOOK.txt, YOUR COLLEGE) and notes about a real installation never belong here (.github/check-public.sh)
+deploy/official/*.pdf
+/notes/

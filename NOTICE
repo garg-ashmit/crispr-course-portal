@@ -1,0 +1,15 @@
+NOT under the MIT licence:
+
+  public/assets/logo-on-dark.png, public/assets/logo-on-light.png
+                                           the logo of the student club CRISPR; it belongs to the club, all rights reserved.
+                                           It is also visible in docs/*.png. If you use this code, put your own logo there.
+
+Parts of this repository that others made and that keep their own licence:
+
+  public/assets/montserrat.woff2           the font Montserrat, Copyright 2024 The Montserrat.Git Project Authors,
+                                           SIL Open Font License 1.1, text in public/assets/montserrat-OFL.txt
+
+Programs that are downloaded when you build or start this, and are not part of this repository, with their own licences:
+PostgreSQL, Garage (AGPL-3.0), RabbitMQ, ClamAV (GPL-2.0) and Tesseract as separate programs; pdf.js, JSZip, docx-preview and
+pptx-renderer (their licence texts are put into the image, /app/public); the npm packages of package-lock.json; the Python
+packages of workers/requirements.txt, among them pikepdf (MPL-2.0), PDFium, reportlab and HarfBuzz.

@@ -1,0 +1,11 @@
+[Unit]
+Description=content-portal: nightly backup of database and files
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=crispr
+ExecStart=/opt/content-portal/deploy/backup.sh
+Nice=19
+IOSchedulingClass=idle

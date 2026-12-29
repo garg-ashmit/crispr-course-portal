@@ -1,0 +1,197 @@
+# Only pull_request, never pull_request_target: a stranger's code runs here without any secret. All actions are fixed by commit.
+# A push runs the short checks. The job from-nothing (about 15 minutes) is started by hand: Actions, ci, Run workflow. Needed before a release.
+name: ci
+on:
+  workflow_dispatch:      # by hand: everything, also the long job from-nothing
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: .github/check-public.sh
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres: &postgres
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: content }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=3s --health-retries=20
+      rabbitmq: &rabbitmq
+        image: docker.io/library/rabbitmq:4.4.2-alpine@sha256:8080b109cf21c965a4bc0015e93b1b64c07f435b1586a959990f7de742934b43
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd="rabbitmq-diagnostics -q check_port_connectivity" --health-interval=10s --health-timeout=10s --health-retries=20
+    env: &dbenv
+      DATABASE_MIGRATE_URL: postgres://postgres:test@localhost:5432/content
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/content
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: psql "$DATABASE_MIGRATE_URL" -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
+      - run: npm run migrate -- up
+      - name: A broker user with exactly the rights this app gets
+        run: |
+          url="$(RETRY_MS=300 BROKER_CONTAINER=${{ job.services.rabbitmq.id }} BROKER_ADDRESS=localhost:5672 deploy/test/broker-user.sh)"; echo "::add-mask::$url"
+          { echo "TEST_AMQP_URL=$url"; echo "TEST_AMQP_ADMIN_URL=amqp://stand-in:stand-in@localhost:5672/"; echo "TEST_AMQP_COUNT=docker exec ${{ job.services.rabbitmq.id }} rabbitmqctl -q list_connections pid | grep -c '<'"; } >> "$GITHUB_ENV"
+      - run: npm test
+      - run: npm run migrate -- down && npm run migrate -- up      # the newest change can be taken back
+      - run: bash deploy/test/release-test.sh
+
+  workers:
+    runs-on: ubuntu-latest
+    services:
+      postgres: *postgres
+      rabbitmq: *rabbitmq
+    env: *dbenv
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr fonts-liberation fonts-dejavu-core fonts-noto-core
+      - run: npm ci
+      - run: psql "$DATABASE_MIGRATE_URL" -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
+      - run: npm run migrate -- up
+      - name: A broker user with exactly the rights this app gets
+        run: |
+          url="$(RETRY_MS=300 BROKER_CONTAINER=${{ job.services.rabbitmq.id }} BROKER_ADDRESS=localhost:5672 deploy/test/broker-user.sh)"; echo "::add-mask::$url"
+          { echo "TEST_AMQP_URL=$url"; echo "TEST_AMQP_ADMIN_URL=amqp://stand-in:stand-in@localhost:5672/"; echo "TEST_AMQP_COUNT=docker exec ${{ job.services.rabbitmq.id }} rabbitmqctl -q list_connections pid | grep -c '<'"; } >> "$GITHUB_ENV"
+      - run: pip install -e './workers[dev]'
+      - run: python -m pytest -q
+        working-directory: workers
+
+  secrets:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { scan-type: fs, scanners: "vuln,secret,misconfig", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with: { context: ., load: true, push: false, tags: "app:ci" }
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: "app:ci", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with: { context: workers, load: true, push: false, tags: "workers:ci" }
+      - run: docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 2g --tmpfs /tmp -v /work workers:ci python -m content_workers.selftest
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with: { image-ref: "workers:ci", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
+      - name: Both images on an older processor without AVX2
+        run: sudo apt-get update -qq && (sudo apt-get install -y -qq qemu-user-static || sudo apt-get install -y -qq qemu-user) >/dev/null && deploy/test/oldcpu.sh app:ci workers:ci
+
+  # An empty machine, following RUNBOOK.txt word for word; then use, backup, total loss, restore, and the way back to the release before.
+  from-nothing:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ github.sha }}
+      PREVIOUS: '0000000000000000000000000000000000000001'      # stands for the release before: the same images under another name
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The code as it is sent to a server, on a new machine with a message broker
+        run: |
+          mkdir -p ~/app && git archive HEAD | tar -x -C ~/app
+          docker network create --subnet 172.30.2.0/24 crisper-shared
+          docker compose -f deploy/test/stand-ins.yml up -d --wait
+          (cd ~/app && deploy/test/broker-user.sh) > ~/amqp; chmod 600 ~/amqp
+      - name: START FROM NOTHING, the lines of RUNBOOK.txt, with the settings of a real server
+        run: |
+          sed -n '/^START FROM NOTHING/,/^EVERY DAY/s/^     \$ //p' ~/app/RUNBOOK.txt > ~/steps.sh; test "$(wc -l < ~/steps.sh)" -ge 10
+          # this machine is small, and nobody answers at the example addresses
+          mkdir -p ~/app/deploy; (umask 077; echo WORKERS_CPUS=2 > ~/app/deploy/.env)
+          export BASE_URL=https://library.example ISSUER=https://one.example ISSUER_INSIDE=http://oidc.localhost:8181 ADDRESS=172.30.2.1 AMQP_URL="$(cat ~/amqp)"
+          sed -i 's|^./check.sh --wait.*|./check.sh --wait \|\| true|' ~/steps.sh
+          cd ~/app && bash -euxo pipefail ~/steps.sh 2>&1 | tee ~/steps.log
+          # everything is good except the login server, which does not exist here
+          test "$(grep '^FAIL' ~/steps.log)" = "FAIL  the login server answers"
+      - name: The app refuses stand-ins at a real address
+        run: |
+          cd ~/app/deploy
+          printf stub | ./set-env.sh LEDGER_MODE; if ./setup.sh; then exit 1; fi; docker compose -p content-portal logs --no-log-prefix --tail 5 web | grep 'refusing to start.*LEDGER_MODE'
+      - name: Use it like people do, with the stand-in login
+        run: |
+          cd ~/app/deploy
+          printf http://localhost:18100 | ./set-env.sh PUBLIC_BASE_URL; printf http://oidc.localhost:8181/crisper | ./set-env.sh OIDC_ISSUER; printf '' | ./set-env.sh OIDC_BACKCHANNEL_URL; printf '' | ./set-env.sh BIND_ADDR
+          printf 536870912 | ./set-env.sh SLOW_LANE_MIN_FREE_MEMORY; printf 1000 | ./set-env.sh SLOW_LANE_MAX_LOAD_PERCENT      # a small machine that has just built the images
+          ./setup.sh; ./check.sh --wait
+          docker compose -p content-portal exec -T workers python -c "
+          import io, sys
+          from reportlab.pdfgen.canvas import Canvas
+          b = io.BytesIO(); c = Canvas(b); c.setFont('Helvetica', 14); c.drawString(60, 750, 'CSL207 Operating Systems, End Semester Examination 2023'); c.save(); sys.stdout.buffer.write(b.getvalue())" > ~/paper.pdf
+          test/smoke.py ~/paper.pdf
+          docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'; docker system df -v | grep -E 'content-portal' || true
+      - name: Five students at once, and what it costs
+        run: cd ~/app/deploy && test/load.py
+      - name: The scanner is down, a file waits and is checked later
+        run: |
+          cd ~/app/deploy; docker compose -p content-portal stop clamav
+          docker compose -p content-portal exec -T workers python - < test/retry.py
+      - name: The dry run of the import, and a real one
+        run: |
+          cd ~/app/deploy; docker compose -p content-portal up -d --wait clamav
+          mkdir -p ~/study/QP/CSE/CSL301/2023-24 ~/report; cp ~/paper.pdf ~/study/QP/CSE/CSL301/2023-24/CSL301_S1.pdf; echo x > ~/study/QP/CSE/CSL301/2023-24/film.mkv
+          echo ' ' >> ~/study/QP/CSE/CSL301/2023-24/CSL301_S1.pdf
+          i() { docker compose -p content-portal run --rm -T --no-deps --user "$(id -u):$(id -g)" -v ~/study:/import:ro -v ~/report:/report web node dist/tools/import.js --root /import --set QP --out /report "$@" </dev/null; }
+          i | tee ~/dry; grep -q 'nothing was changed' ~/dry; i --apply | tee ~/real; grep -q ' imported: ' ~/real; i --apply | grep 'double: already in the app'
+      - name: Backup, loss of everything, restore on an empty installation
+        run: |
+          cd ~/app/deploy; until [ "$(docker compose -p content-portal exec -T db psql -U postgres -d content -Atc "SELECT count(*) FROM uploads.uploads WHERE status = 'uploaded'")" = 0 ]; do sleep 3; done
+          state() { docker compose -p content-portal exec -T db psql -U postgres -d content -Atc "SELECT id, status, title, uploader_name, published_key FROM uploads.uploads ORDER BY id; SELECT count(*) FROM moderation.audit_log; SELECT count(*) FROM pgmigrations"; }
+          ./backup.sh; state > ~/before
+          docker compose -p content-portal down -v; cp .env ~/old.env; rm .env
+          for k in PUBLIC_BASE_URL OIDC_ISSUER AMQP_URL WORKERS_CPUS SLOW_LANE_MIN_FREE_MEMORY SLOW_LANE_MAX_LOAD_PERCENT LEDGER_MODE; do sed -n "s/^$k=//p" ~/old.env | tr -d "'" | tr -d '\n' | ./set-env.sh $k; done
+          ./setup.sh "$COMMIT"; test "$(grep ^POSTGRES_PASSWORD .env)" != "$(grep ^POSTGRES_PASSWORD ~/old.env)"
+          ./restore.sh ~/backups/content-portal; state | diff ~/before - && echo "the same as before"
+          ./check.sh --wait; test/again.py
+      - name: release.sh to another version and back
+        run: |
+          cd ~/app/deploy
+          docker run -d -p 127.0.0.1:5000:5000 --name registry docker.io/library/registry:2
+          for w in "" -workers; do
+            for t in "$PREVIOUS" "$COMMIT"; do docker tag "content-portal$w:$COMMIT" "localhost:5000/content-portal$w:$t"; docker push -q "localhost:5000/content-portal$w:$t"; done
+          done
+          printf localhost:5000/content-portal | ./set-env.sh IMAGE_REPO
+          ./release.sh "$PREVIOUS" "$COMMIT"; test/again.py
+          ./release.sh "$COMMIT" "$PREVIOUS"; ./check.sh --wait; test/again.py
+      - name: A person is deleted
+        run: |
+          # reading (OCR) pauses above 88 % disk, and the copies of the images filled this small machine
+          docker rm -fv registry >/dev/null; docker builder prune -af >/dev/null; df -h / | tail -1
+          cd ~/app/deploy && test/smoke.py ~/paper.pdf --delete
+      - if: failure()
+        run: docker ps -a; df -h / | tail -1; free -m; uptime; for c in workers web clamav db; do docker compose -p content-portal logs --tail 25 $c 2>&1 | cut -c1-400; done
