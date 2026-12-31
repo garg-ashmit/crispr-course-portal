@@ -481,6 +481,8 @@ describe.skipIf(!url)('thin slice (database)', () => {
       expect((await post(m, `/moderate/${big}/back`)).statusCode).toBe(200); await ending;
       const order = (await pool.query('SELECT id FROM uploads.uploads WHERE id = ANY ($1) ORDER BY queue_pos', [[big, next]])).rows.map((r) => r.id);
       expect(order).toEqual([next, big]);
+      expect((await post(m, `/moderate/${next}/back`, { ids: [big, next].join() })).statusCode).toBe(200);          // to a place of its own
+      expect((await pool.query('SELECT id FROM uploads.uploads WHERE id = ANY ($1) ORDER BY queue_pos', [[big, next]])).rows.map((r) => r.id)).toEqual([big, next]);
     });
 
     it('marks yellow and red, holds token and event back for a day, and undoes both', async () => {

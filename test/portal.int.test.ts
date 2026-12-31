@@ -53,7 +53,7 @@ describe.skipIf(!url)('the Library in the moderator portal (database)', () => {
     const ask = async (url: string, o: { t?: string; h?: Record<string, string>; body?: string } = {}) => web.inject({ url, method: o.body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${o.t ?? await token()}`, 'x-portal-csrf': 'c'.repeat(43), ...(o.body === undefined ? {} : { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }), ...o.h }, ...(o.body === undefined ? {} : { payload: o.body }) });
     const page = await ask('/moderate'); expect(page.statusCode).toBe(200); for (const x of ['<!--portal:top-->', 'OCR queue', 'Long one', '90 pages, large', `data-csrf="${'c'.repeat(43)}"`]) expect(page.body).toContain(x); expect(page.body).not.toContain('<footer>');
     for (const o of [{ t: await token(student, ['student']) }, { t: await token(mod, ['moderator'], {}) }]) expect((await ask('/moderate', o)).statusCode).toBe(403);
-    expect((await ask('/moderate', { h: { 'x-forwarded-for': '10.1.1.1' } })).statusCode).toBe(302); expect((await ask('/my')).statusCode).toBe(302);          // through the gate, or another page: the normal sign-in
+    expect((await ask('/moderate', { h: { 'x-forwarded-for': '10.0.0.1' } })).statusCode).toBe(302); expect((await ask('/my')).statusCode).toBe(302);          // through the gate, or another page: the normal sign-in
     expect((await ask(`/moderate/${id}/reject`, { body: 'csrf=wrong&reason=Too+large' })).statusCode).toBe(403); expect((await ask(`/moderate/${id}/reject`, { body: `csrf=${'c'.repeat(43)}&reason=Too+large` })).statusCode).toBe(200);
     expect((await ask('/moderate/strip')).body).toContain('empty, every file has been read'); await web.close();
   });

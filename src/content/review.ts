@@ -225,8 +225,8 @@ export const stopReading = (pool: Pool, id: string) => pool.query(`UPDATE upload
 export async function progressOf(pool: Pool): Promise<Map<string, number>> {
   return new Map((await pool.query<{ upload_id: string; p: number }>(`SELECT upload_id, CASE WHEN total > 0 THEN least(99, done * 100 / total) ELSE 0 END AS p FROM uploads.reading`)).rows.map((r) => [r.upload_id, r.p]));
 }
-/** To the end of the queue, also when the computer is reading it: it begins again when its turn comes. */
-export async function pushBack(deps: { config: Config; pool: Pool }, mod: User, id: string): Promise<void> {
+/** To the end of the queue, or to the place it has in `order`, also when the computer is reading it: it begins again when its turn comes. */
+export async function pushBack(deps: { config: Config; pool: Pool }, mod: User, id: string, order: string[] = []): Promise<void> {
   assertModerator(mod, deps.config);
   await stopReading(deps.pool, id);
   await inTx(deps.pool, async (c) => {
@@ -234,7 +234,7 @@ export async function pushBack(deps: { config: Config; pool: Pool }, mod: User, 
     if (u.status !== 'prepared' || u.read_at) throw new HttpProblem(409, 'read_already', 'The computer has read this file already');
     const others = (await readingQueue(deps.pool, mod.sub)).map((x) => x.id).filter((x) => x !== id);
     await c.query(`UPDATE uploads.uploads u SET queue_pos = x.n FROM (SELECT q.id, array_position($1::uuid[], q.id) AS n FROM uploads.uploads q
-      WHERE q.id = ANY ($1::uuid[]) AND q.status = 'prepared' AND q.read_at IS NULL FOR UPDATE SKIP LOCKED) x WHERE u.id = x.id`, [[...others, id]]);
+      WHERE q.id = ANY ($1::uuid[]) AND q.status = 'prepared' AND q.read_at IS NULL AND q.user_id <> $2 FOR UPDATE SKIP LOCKED) x WHERE u.id = x.id`, [order.includes(id) ? [...order, ...others.filter((x) => !order.includes(x))] : [...others, id], mod.sub]);
     await audit(c, mod, 'queue_back', id, { title: u.title });
   });
 }

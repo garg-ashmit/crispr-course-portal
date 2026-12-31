@@ -326,6 +326,8 @@ if (ocr) {
     fold(ocr.classList.contains('shut'));
   };
   const save = async () => { try { await send('/moderate/queue', { ids: [...list().children].filter((x) => !x.classList.contains('now')).map((x) => x.dataset.id).join() }); } catch (e) { alert(e.message); } ocr.dataset.force = '1'; await load(); };
+  /** the file that is being read: the computer stops, and the file gets the place it was put to */
+  const later = async (li) => { const ids = [...list().children].map((x) => x.dataset.id).join(); try { await post(li.dataset.id, 'back', { ids }); } catch (x) { alert(x.message); } ocr.dataset.force = '1'; await load(); };
   ocr.addEventListener('dragstart', (e) => { moving = e.target.closest('.ocr-doc[draggable]'); if (moving) { e.dataTransfer.effectAllowed = 'move'; requestAnimationFrame(() => moving?.classList.add('drag')); } });
   ocr.addEventListener('dragover', (e) => {
     if (!moving) return;
@@ -335,7 +337,7 @@ if (ocr) {
     if (!over || over === moving || over.classList.contains('now')) return;
     const r = over.getBoundingClientRect(); over[e.clientX > r.left + r.width / 2 ? 'after' : 'before'](moving);
   });
-  ocr.addEventListener('dragend', () => { const m = moving; moving = undefined; if (m) { m.classList.remove('drag'); save(); } });
+  ocr.addEventListener('dragend', () => { const m = moving; moving = undefined; if (m) { m.classList.remove('drag'); if (!m.classList.contains('now')) save(); else if (m.previousElementSibling) later(m); } });
   ocr.addEventListener('drop', (e) => e.preventDefault());
   ocr.addEventListener('click', async (e) => {
     if (e.target.closest('.ocr-fold')) { fold(remember(!ocr.classList.contains('shut'))); return; }
@@ -345,6 +347,7 @@ if (ocr) {
     if (b.dataset.move === 'first') { first?.before(li); save(); }
     if (b.dataset.move === 'left' && li.previousElementSibling && !li.previousElementSibling.classList.contains('now')) { li.previousElementSibling.before(li); save(); }
     if (b.dataset.move === 'right' && li.nextElementSibling) { li.nextElementSibling.after(li); save(); }
+    if (b.dataset.move === 'later') { const next = li.nextElementSibling; if (next) { b.disabled = true; next.after(li); await later(li); } return; }
     if (b.dataset.move === 'back') { b.disabled = true; b.textContent = 'Stopping...'; try { await post(li.dataset.id, 'back'); } catch (x) { alert(x.message); } ocr.dataset.force = '1'; await load(); }
     if (b.dataset.move === 'out') {
       const reason = await confirmIt({ head: 'Throw this file out of the queue?', text: `${li.querySelector('b').textContent} is rejected without being read, and the others move up. You can undo this for a day.`, yes: 'Throw out', reject: true });
