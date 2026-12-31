@@ -20,7 +20,7 @@ async function send(url, fields = {}) {
 const post = (id, what, fields) => send(`/moderate/${id}/${what}`, fields);
 
 /** Resolves to the reason ('' for anything but a rejection), or null when cancelled. */
-function confirmIt({ head, text, yes, reject }) {
+function confirmIt({ head, text, yes, reject, mid }) {
   const why = ask.querySelector('.why');
   const go = ask.querySelector('[value=yes]');
   const reason = why.querySelector('textarea');
@@ -28,7 +28,7 @@ function confirmIt({ head, text, yes, reject }) {
   ask.querySelector('p').textContent = text;
   why.hidden = !reject;
   go.textContent = yes;
-  go.className = reject ? 'btn red' : 'btn';
+  go.className = mid ? 'btn yellow' : reject ? 'btn red' : 'btn';
   reason.value = '';
   const ready = () => { go.disabled = !!reject && reason.value.trim().length < 3; };
   reason.oninput = ready;
@@ -86,7 +86,7 @@ class Panel {
     if (this.buttons.approve) {
       this.buttons.approve.disabled = this.busy || this.locked || bad || empty || long || left.length > 0 || boxes > 0;
       this.leftBox.replaceChildren(...(left.length ? ['Before publishing, look at page ', ...left.slice(0, 8).flatMap((n, i) => [i ? ', ' : '', el('button', { type: 'button', onclick: () => this.jump(n) }, n)]), left.length > 8 ? ` and ${left.length - 8} more.` : '.'] : []),
-        boxes ? ` ${left.length ? 'Also tick' : 'Before publishing, tick'} the warning${boxes === 1 ? '' : 's'} above.` : '');
+        boxes ? ` ${left.length ? 'Also tick' : 'Before publishing, tick'} the point${boxes === 1 ? '' : 's'} above.` : '');
     }
     this.tell(bad ? 'Remove the vulgar words before publishing.' : empty ? 'Name and quote cannot be empty.' : long ? 'Name and quote are too long for one line. Please shorten them.' : '');
   }
@@ -98,8 +98,8 @@ class Panel {
   async decide(kind, reason) {
     if (this.busy || this.p.classList.contains('done')) return;
     const edited = kind === 'approve' && this.edited();
-    if (reason === undefined && kind !== 'effort') {
-      reason = await confirmIt(kind === 'reject' ? { head: 'Reject this file?', text: this.title, yes: 'Reject', reject: true }
+    if (reason === undefined && !(kind === 'effort' && this.green)) {
+      reason = await confirmIt(kind === 'effort' ? { head: 'Good effort: not published, 1 token?', text: this.title, yes: 'Give 1 token', reject: true, mid: true } : kind === 'reject' ? { head: 'Reject this file?', text: this.title, yes: 'Reject', reject: true }
         : { head: this.green ? 'Publish this copy instead?' : 'Publish this file?', yes: 'Publish',
           text: `${this.title}${this.green ? ' is published already. This copy takes its place; the other student keeps the tokens.' : ' becomes visible to everybody who is signed in.'}${edited ? ' Your changes to the name and quote are printed on it first.' : ''}` });
       if (reason === null) return;
@@ -190,7 +190,7 @@ class Deck {
     const p = t.content.firstElementChild;
     this.box.replaceChildren(p);
     this.panel = new Panel(p, { done: (kind, x) => this.decided(id, kind, x), changed: () => { location.reload(); } });
-    this.hint.textContent = this.panel.green ? '↑ ↓ scroll   ← ★ good effort   → ✕ reject   Z undo' : this.panel.pyq ? '↑ ↓ scroll. Publish the best copy first, then sort the others with ← and →.' : '↑ ↓ scroll';
+    this.hint.textContent = this.panel.green ? '↑ ↓ scroll   ← ★ good effort   → ✕ reject   Z undo' : `↑ ↓ scroll${this.panel.pyq ? '   ← ★ good effort' : ''}   → ✕ reject   Z undo`;
     this.dlg.classList.toggle('cards', this.panel.green);
     p.querySelector('.view').focus({ preventScroll: true });
   }
@@ -228,7 +228,7 @@ class Deck {
     e.preventDefault();
     if (k === 'ArrowUp' || k === 'ArrowDown') { this.panel.scroll(k === 'ArrowDown' ? 1 : -1); return; }
     if (e.repeat || this.busy) return;                         // a key held down must not sort the whole pile
-    if (!this.panel.green) { if (this.panel.pyq) this.panel.tell('Publish the best copy of this paper first.'); return; }
+    if (!this.panel.green) { if (k === 'ArrowRight' || this.panel.pyq) this.panel.decide(k === 'ArrowLeft' ? 'effort' : 'reject'); return; }          // asks for the reason
     if (k === 'ArrowLeft') this.panel.decide('effort', ''); else this.panel.decide('reject', CARD_REASON);
   }
 }
@@ -270,6 +270,30 @@ async function fixCuts(id, changed) {
   dlg.addEventListener('close', () => { strip.close(); task.then((t) => t.destroy()).catch(() => undefined); dlg.remove(); });
   document.body.append(dlg);
   dlg.showModal();
+}
+
+// ------------------------------------------------------------------ several files at once: any number yellow or red, one alone green
+const bar = document.querySelector('.pickbar');
+if (bar) {
+  const boxes = [...document.querySelectorAll('#pick [name=id]')], picked = () => boxes.filter((x) => x.checked), say = bar.querySelector('[role=status]'), btn = (k) => bar.querySelector(`[data-many=${k}]`);
+  const show = () => {
+    const p = picked(); bar.hidden = !p.length; bar.querySelector('b').textContent = `${p.length} selected`;
+    btn('approve').disabled = p.length !== 1; btn('approve').title = p.length === 1 ? 'Opens the file with its checks' : 'Only one file can be published at a time';
+    btn('effort').disabled = p.some((x) => !x.dataset.pyq);
+    bar.querySelector('#compare').disabled = p.length < 2 || p.length > Number(document.getElementById('pick').dataset.max);
+  };
+  boxes.forEach((x) => x.addEventListener('change', show)); show();
+  bar.addEventListener('click', async (e) => {
+    const kind = e.target.closest('[data-many]')?.dataset.many, p = picked();
+    if (!kind || !p.length) return;
+    if (kind === 'none') { p.forEach((x) => { x.checked = false; }); show(); return; }
+    if (kind === 'approve') { new Deck(files.map((x) => x.dataset.open), files.findIndex((x) => x.dataset.open === p[0].value)); return; }
+    const reason = await confirmIt({ head: `${kind === 'effort' ? 'Good effort, 1 token each' : 'Reject, 0 tokens'}: ${p.length} file${p.length === 1 ? '' : 's'}?`, text: 'Everyone gets the same reason. You can undo this for a day.', yes: kind === 'effort' ? 'Give 1 token each' : 'Reject', reject: true, mid: kind === 'effort' });
+    if (reason === null) return;
+    let bad = '';
+    for (const [i, x] of p.entries()) { say.textContent = `${i + 1} of ${p.length}...`; try { await post(x.value, kind, { reason }); x.checked = false; } catch (err) { bad = err.message; } }
+    if (bad) { say.textContent = `Some files were not changed: ${bad}`; show(); setTimeout(() => location.reload(), 4000); } else location.reload();
+  });
 }
 
 // ------------------------------------------------------------------ overview: undo, and the reading queue
@@ -321,9 +345,10 @@ if (ocr) {
     if (b.dataset.move === 'first') { first?.before(li); save(); }
     if (b.dataset.move === 'left' && li.previousElementSibling && !li.previousElementSibling.classList.contains('now')) { li.previousElementSibling.before(li); save(); }
     if (b.dataset.move === 'right' && li.nextElementSibling) { li.nextElementSibling.after(li); save(); }
+    if (b.dataset.move === 'back') { b.disabled = true; b.textContent = 'Stopping...'; try { await post(li.dataset.id, 'back'); } catch (x) { alert(x.message); } ocr.dataset.force = '1'; await load(); }
     if (b.dataset.move === 'out') {
       const reason = await confirmIt({ head: 'Throw this file out of the queue?', text: `${li.querySelector('b').textContent} is rejected without being read, and the others move up. You can undo this for a day.`, yes: 'Throw out', reject: true });
-      if (reason) try { await post(li.dataset.id, 'reject', { reason }); ocr.dataset.force = '1'; await load(); if (!code && !desk) location.reload(); } catch (x) { alert(x.message); }
+      if (reason) try { b.disabled = true; await post(li.dataset.id, 'reject', { reason, stop: li.classList.contains('now') ? '1' : '' }); ocr.dataset.force = '1'; await load(); if (!code && !desk) location.reload(); } catch (x) { alert(x.message); }
     }
   });
   ocr.addEventListener('wheel', (e) => { const l = list(); if (l && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && l.scrollWidth > l.clientWidth) { l.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });

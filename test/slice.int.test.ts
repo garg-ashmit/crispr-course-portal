@@ -127,7 +127,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
     expect(q.body).toContain('Operating Systems end sem 2024');
     expect((await app.inject({ url: `/moderate/${id}/file`, cookies: m.cookies })).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: 'wrong' }) })).statusCode).toBe(403);
-    const ok = await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf }) });
+    const ok = await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, ticked: 'right,whole,clean' }) });
     expect(ok.statusCode, ok.body).toBe(303);
     const pub = (await pool.query('SELECT status, published_bucket, published_key FROM uploads.uploads WHERE id = $1', [id])).rows[0];
     expect(pub).toMatchObject({ status: 'approved', published_bucket: 'published' });
@@ -167,7 +167,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
   it('nobody approves their own upload; rejection needs a reason and emits upload.rejected', async () => {
     const id = await upload(mod, 'Mira own notes');
     const m = await signIn(mod);
-    const own = await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf }) });
+    const own = await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, ticked: 'right,whole,clean' }) });
     expect(own.statusCode).toBe(403);
     const m2 = await signIn(mod2);
     expect((await app.inject({ method: 'POST', url: `/moderate/${id}/reject`, cookies: m2.cookies, ...form({ csrf: m2.csrf, reason: '' }) })).statusCode).toBe(400);
@@ -183,7 +183,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
   it('teachers never earn; hostile files are refused', async () => {
     const id = await upload(teacher, 'Official syllabus test paper');
     const m = await signIn(mod);
-    await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf }) });
+    await app.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, ticked: 'right,whole,clean' }) });
     expect((await pool.query('SELECT state FROM ops.ledger_requests WHERE upload_id = $1', [id])).rows[0].state).toBe('exempt');
     expect(await ledgerOnce(pool, createStubLedger(10))).toBe(0);
 
@@ -262,7 +262,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
       const slotUrl = '/drafts/slot?course=csl%20207&year=2024&exam=end_sem';
       expect((await app.inject({ url: slotUrl, cookies: s.cookies })).json()).toEqual({});
       expect((await post(s, '/drafts/submit', { files: [details(ids[0]!)] })).statusCode).toBe(200);
-      await app.inject({ method: 'POST', url: `/moderate/${ids[0]}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf }) });
+      await app.inject({ method: 'POST', url: `/moderate/${ids[0]}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, ticked: 'right,whole,clean' }) });
       expect((await app.inject({ url: slotUrl, cookies: s.cookies })).json().there).toMatchObject({ id: ids[0] });
       const again = await post(s, '/drafts/submit', { files: [details(ids[1]!)] });
       expect(again.statusCode).toBe(409); expect(again.json().code).toBe('exists');
@@ -374,7 +374,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
       const sent = await upload(student);
       expect((await post(s, `/drafts/${sent}`, undefined, 'DELETE')).statusCode).toBe(404);
       const m = await signIn(mod);
-      await app.inject({ method: 'POST', url: `/moderate/${sent}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf }) });
+      await app.inject({ method: 'POST', url: `/moderate/${sent}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, ticked: 'right,whole,clean' }) });
       expect((await addFile(s, PDF)).json()).toMatchObject({ code: 'duplicate' });
       expect((await addFile(s, Buffer.from('MZ not a pdf'), 'x.pdf')).statusCode).toBe(415);
     });
@@ -428,7 +428,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
       expect((await w.inject({ url: `/moderate/${id}/state`, cookies: m.cookies })).json().stamped).toBe(false);
       expect((await post(m, `/moderate/${id}/approve`, {}, w)).statusCode).toBe(409);
       await pool.query('UPDATE uploads.uploads SET stamped_at = now() WHERE id = $1', [id]); // the worker
-      expect((await post(m, `/moderate/${id}/approve`, { seen: '1' }, w)).json()).toEqual({ ok: true });
+      expect((await post(m, `/moderate/${id}/approve`, { seen: '1', ticked: 'right,whole,clean' }, w)).json()).toEqual({ ok: true });
       const again = await post(m, `/moderate/${id}/reject`, { reason: 'too late' }, w);
       expect(again.statusCode).toBe(409); expect(again.json().title).toBeTruthy();
       const log = (await pool.query(`SELECT detail FROM moderation.audit_log WHERE upload_id = $1 AND action = 'edit_footer'`, [id])).rows;
@@ -444,22 +444,21 @@ describe.skipIf(!url)('thin slice (database)', () => {
       await pool.query('UPDATE uploads.uploads SET pages = 3, bundle_id = id, bundle_pages = $2 WHERE id = $1', [id, [1, 2, 4]]);
       const m = await signIn(mod);
       const go = (b: Record<string, string>) => post(m, `/moderate/${id}/approve`, b);
-      let r = await go({ seen: '1,3', ticked: 'words,removed' }); expect(r.statusCode).toBe(409); expect(r.json()).toMatchObject({ code: 'not_seen', detail: 'Not seen yet: page 2.' });
-      r = await go({ seen: '1,2,3', ticked: 'words' }); expect(r.json().code).toBe('not_ticked'); expect(r.json().detail).toContain('removed page 3');
-      expect((await go({ seen: '1,2,3', ticked: 'words,removed' })).statusCode).toBe(200);
+      let r = await go({ seen: '1,3', ticked: 'right,whole,clean,words,removed' }); expect(r.statusCode).toBe(409); expect(r.json()).toMatchObject({ code: 'not_seen', detail: 'Not seen yet: page 2.' });
+      r = await go({ seen: '1,2,3', ticked: 'right,whole,clean,words' }); expect(r.json().code).toBe('not_ticked'); expect(r.json().detail).toContain('removed page 3');
+      expect((await go({ seen: '1,2,3', ticked: 'right,whole,clean,words,removed' })).statusCode).toBe(200);
       expect((await pool.query(`SELECT detail FROM moderation.audit_log WHERE upload_id = $1 AND action = 'approve'`, [id])).rows[0].detail).toEqual({ ticked: ['words', 'removed'], pages_seen: 3 });
     });
 
     it('keeps one published paper per course, year and exam; a clearer copy replaces it', async () => {
       const [a, b] = [await wait('CSL207', 'OS a'), await wait('CSL207', 'OS b', other)];
       const m = await signIn(mod);
-      expect((await post(m, `/moderate/${b}/effort`)).json().code).toBe('no_best_yet');
-      expect((await post(m, `/moderate/${a}/approve`, { seen: '1' })).statusCode).toBe(200);
+            expect((await post(m, `/moderate/${a}/approve`, { seen: '1', ticked: 'right,whole,clean' })).statusCode).toBe(200);
       const page = (await app.inject({ url: '/moderate/c/CSL207?tab=end', cookies: m.cookies })).body;
       expect(page).toContain('In the library'); expect(page).toContain('End sem <b>1</b>'); expect(page).toContain('Mid sem <b>0</b>');
       expect((await app.inject({ url: `/moderate/${b}/panel`, cookies: m.cookies })).body).toContain('Publish instead');
-      expect((await post(m, `/moderate/${b}/approve`, { seen: '1' })).json().code).toBe('exists');
-      expect((await post(m, `/moderate/${b}/approve`, { seen: '1', replace: '1' })).statusCode).toBe(200);
+      expect((await post(m, `/moderate/${b}/approve`, { seen: '1', ticked: 'right,whole,clean' })).json().code).toBe('exists');
+      expect((await post(m, `/moderate/${b}/approve`, { seen: '1', ticked: 'right,whole,clean', replace: '1' })).statusCode).toBe(200);
       expect(await status(a)).toMatchObject({ status: 'replaced', replaced_by: b });
       expect((await app.inject({ url: `/items/${a}` })).headers.location).toBe(`/items/${b}`);
       await expect(pool.query(`UPDATE uploads.uploads SET status = 'prepared' WHERE id = $1`, [b])).rejects.toThrow(/illegal/);
@@ -467,10 +466,27 @@ describe.skipIf(!url)('thin slice (database)', () => {
       await expect(pool.query(`UPDATE uploads.uploads SET status = 'approved' WHERE id = $1`, [c])).rejects.toThrow(/uploads_one_paper_idx/);
     });
 
+    it('gives 1 token for effort without a better copy, only for papers, and stops the computer to push a file back', async () => {
+      const a = await wait('CSL207', 'OS alone'), m = await signIn(mod);
+      expect((await post(m, `/moderate/${a}/approve`, { seen: '1' })).json().code).toBe('not_ticked');
+      expect((await post(m, `/moderate/${a}/effort`, { reason: 'Page 2 is missing' })).json()).toMatchObject({ ok: true, token: true });
+      expect((await pool.query('SELECT status, effort, rejection_reason FROM uploads.uploads WHERE id = $1', [a])).rows[0]).toMatchObject({ status: 'rejected', effort: true, rejection_reason: expect.stringContaining('Page 2 is missing') });
+      const big = await wait('CSL207', 'OS big'), next = await wait('CSL207', 'OS next');
+      await pool.query('UPDATE uploads.uploads SET read_at = NULL WHERE id = ANY ($1)', [[big, next]]);
+      const worker = await pool.connect();                        // reads, looks once in a while whether it has to stop
+      await worker.query('BEGIN'); await worker.query('SELECT 1 FROM uploads.uploads WHERE id = $1 FOR UPDATE', [big]);
+      await pool.query('INSERT INTO uploads.reading (upload_id, done, total) VALUES ($1, 5, 17)', [big]);
+      expect((await app.inject({ url: '/moderate/strip', cookies: m.cookies })).body).toContain('Reading now, 29 %');
+      const ending = (async () => { while (!(await pool.query('SELECT stop FROM uploads.reading WHERE upload_id = $1', [big])).rows[0].stop) await new Promise((r) => setTimeout(r, 30)); await worker.query('ROLLBACK'); worker.release(); await pool.query('DELETE FROM uploads.reading'); })();
+      expect((await post(m, `/moderate/${big}/back`)).statusCode).toBe(200); await ending;
+      const order = (await pool.query('SELECT id FROM uploads.uploads WHERE id = ANY ($1) ORDER BY queue_pos', [[big, next]])).rows.map((r) => r.id);
+      expect(order).toEqual([next, big]);
+    });
+
     it('marks yellow and red, holds token and event back for a day, and undoes both', async () => {
       const best = await wait('CSL207', 'OS best', other);
       const m = await signIn(mod); const m2 = await signIn(mod2); const st = await signIn(student);
-      await post(m, `/moderate/${best}/approve`, { seen: '1' });
+      await post(m, `/moderate/${best}/approve`, { seen: '1', ticked: 'right,whole,clean' });
       const ids: string[] = []; for (const n of [1, 2, 3, 4]) ids.push(await wait('CSL207', `OS ${n}`));
       expect((await post(st, `/moderate/${ids[0]}/effort`)).statusCode).toBe(403);
       const tokens = []; for (const id of ids) tokens.push((await post(m, `/moderate/${id}/effort`)).json().token);
@@ -530,14 +546,14 @@ describe.skipIf(!url)('thin slice (database)', () => {
       const m = await signIn(mod);
       const p = (await app.inject({ url: `/moderate/${id}/panel`, cookies: m.cookies })).body;
       expect(p).toContain('may be a commercial book (ISBN, very long)'); expect(p).toContain('Hardly any word from the syllabus of CSL207'); expect(p).toContain('3. Memory management techniques');
-      expect((await post(m, `/moderate/${id}/approve`, { seen: '1', ticked: 'topic' })).json().code).toBe('not_ticked');
+      expect((await post(m, `/moderate/${id}/approve`, { seen: '1', ticked: 'right,whole,clean,topic' })).json().code).toBe('not_ticked');
       const fix = { course: 'CSL303', type: 'slides', module: '2', year: '2023', title: 'Regular languages' };
       expect((await post(m, `/moderate/${id}/details`, { ...fix, module: '19' })).statusCode).toBe(400); expect((await post(m, `/moderate/${id}/details`, { ...fix, type: 'pyq' })).statusCode).toBe(400);
       expect((await post(m, `/moderate/${id}/details`, fix)).statusCode).toBe(200);
       expect((await pool.query('SELECT course, type, module, year, title FROM uploads.uploads WHERE id = $1', [id])).rows[0]).toEqual({ ...fix, module: 2, year: 2023 });
-      expect((await post(m, `/moderate/${id}/approve`, { seen: '1', ticked: 'share' })).statusCode).toBe(200); // the topic warning was about the old course
+      expect((await post(m, `/moderate/${id}/approve`, { seen: '1', ticked: 'right,whole,clean,share' })).statusCode).toBe(200); // the topic warning was about the old course
       const book = await wait('CSL207', 'Free OS book'); await pool.query(`UPDATE uploads.uploads SET type = 'book', exam_type = NULL WHERE id = $1`, [book]); // always asked for books
-      expect((await post(m, `/moderate/${book}/approve`, { seen: '1' })).json().code).toBe('not_ticked');
+      expect((await post(m, `/moderate/${book}/approve`, { seen: '1', ticked: 'right,whole,clean' })).json().code).toBe('not_ticked');
     });
 
     it('cuts a bundle again: papers keep their details, decided ones are out of reach', async () => {
@@ -545,7 +561,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
       const src = await wait('DRAFT', 'Draft'); await pool.query(`UPDATE uploads.uploads SET is_bundle = true, submitted_at = NULL, pages = 9, original_name = 'all.pdf' WHERE id = $1`, [src]);
       const part = async (course: string, pages: number[]) => { const id = await wait(course, `${course} paper`); await pool.query('UPDATE uploads.uploads SET bundle_id = $2, bundle_pages = $3, pages = $4 WHERE id = $1', [id, src, pages, pages.length]); return id; };
       const [a, b, c, done] = [await part('CSL207', [1, 2, 3]), await part('CSL303', [4]), await part('CSL302', [5, 6]), await part('CSL301', [7, 8])];
-      await post(m, `/moderate/${done}/approve`, { seen: '1,2' });
+      await post(m, `/moderate/${done}/approve`, { seen: '1,2', ticked: 'right,whole,clean' });
       const seen = (await app.inject({ url: `/moderate/${a}/cuts`, cookies: m.cookies })).json();
       expect(seen).toMatchObject({ pages: 9, parts: [[1, 2, 3], [4], [5, 6]], removed: [9] });
       const cut = (parts: unknown) => post(m, `/moderate/${a}/cuts`, { parts: JSON.stringify(parts) });
@@ -790,7 +806,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
       const u = (await pool.query('SELECT status, object_key, footer_quote, footer_author FROM uploads.uploads WHERE id = $1', [id])).rows[0];
       expect(u).toMatchObject({ status: 'uploaded', footer_quote: 'Stay curious', footer_author: 'Asha' });
       const m = await signIn(mod);
-      const approveIt = () => wapp.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, seen: '1', ticked: 'unread' }) });
+      const approveIt = () => wapp.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, seen: '1', ticked: 'right,whole,clean,unread' }) });
       expect((await approveIt()).statusCode).toBe(409); // still being checked
 
       const cleaned = Buffer.from('%PDF-1.7 cleaned');
@@ -808,7 +824,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
     it('never publishes a file that was not scanned', async () => {
       const id = await upload(student); // prepared by the inline stub of the other app
       const m = await signIn(mod);
-      const r = await wapp.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf }) });
+      const r = await wapp.inject({ method: 'POST', url: `/moderate/${id}/approve`, cookies: m.cookies, ...form({ csrf: m.csrf, ticked: 'right,whole,clean' }) });
       expect(r.statusCode).toBe(409);
       expect((await pool.query('SELECT status FROM uploads.uploads WHERE id = $1', [id])).rows[0].status).toBe('prepared');
     });

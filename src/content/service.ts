@@ -298,17 +298,15 @@ export const EFFORTS_PER_WEEK = 3;
  * calendar week (UTC, from Monday), and the reason the student reads says so: it must not sound like a punishment.
  * Either can be undone for a day; until then the event and the token are held back. Returns whether a token is on its way.
  */
-export async function reject(deps: { config: Config; pool: Pool }, mod: User, id: string, reason: string, effort = false): Promise<{ token: boolean }> {
+export async function reject(deps: { config: Config; pool: Pool }, mod: User, id: string, reason: string, effort = false, wait = 4): Promise<{ token: boolean }> {
   const { config, pool } = deps;
   assertModerator(mod, config);
   let why = reason.trim();
   if (why.length < 3 || why.length > 500) throw new HttpProblem(400, 'invalid_request', 'Please give a reason (3 to 500 characters)');
   return inTx(pool, async (c) => {
-    const u = await lockForReview(c, mod, id);
+    const u = await lockForReview(c, mod, id, wait);
     if (u.status !== 'prepared') throw new HttpProblem(409, 'not_reviewable', 'Somebody else has already decided this one');
-    if (effort && !(u.type === 'pyq' && u.exam_type && await paperAt(c, u.course, u.year, u.exam_type))) {
-      throw new HttpProblem(409, 'no_best_yet', 'Publish the best copy first', 'A good effort is a copy of a paper that is already published.');
-    }
+    if (effort && u.type !== 'pyq') throw new HttpProblem(409, 'only_papers', 'Good effort is for question papers');
     let token = false;
     if (effort && u.user_id !== ARCHIVE_ID && !isTokenExempt(u.uploader_roles, config.ledger.exemptRoles)) {
       await c.query(`SELECT pg_advisory_xact_lock(hashtext('effort:' || $1))`, [u.user_id]);         // two moderators at once must not pay a fourth one

@@ -193,7 +193,7 @@ describe.skipIf(!url)('staff summary, sessions, deleted people, archive (databas
     await expect(run({ ...deps, scan: async () => { throw new Error('scanner down'); } }, { ...o, sets: ['A'], material: undefined, apply: true })).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ decision: 'error', why: 'scanner down' })]));
 
     const id = (await pool.query(`UPDATE uploads.uploads SET status = 'prepared', stamped_at = now(), read_at = now(), content_type = 'image/png' WHERE type = 'pyq' AND exam_type = 'mid_sem' RETURNING id`)).rows[0].id;
-    await approve({ config: testConfig, pool, store }, { sub: mod, roles: ['moderator'], mfa: true }, id, { seen: [1], ticked: ['unread', 'blurry'] });
+    await approve({ config: testConfig, pool, store }, { sub: mod, roles: ['moderator'], mfa: true }, id, { seen: [1], ticked: ['right', 'whole', 'clean', 'unread', 'blurry'] });
     expect((await pool.query(`SELECT state FROM ops.ledger_requests WHERE upload_id = $1`, [id])).rows).toEqual([{ state: 'exempt' }]);
     expect((await pool.query(`SELECT 1 FROM ops.outbox WHERE type = 'upload.approved'`)).rowCount).toBe(0);
   });

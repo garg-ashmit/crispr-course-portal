@@ -34,6 +34,16 @@ export function warnings(u: UploadRow): Warning[] {
   ].filter((w): w is Warning => !!w);
 }
 
+/** What a moderator confirms for every file, also when the computer found nothing. */
+export function points(u: UploadRow): Warning[] {
+  const paper = u.type === 'pyq';
+  return [
+    { key: 'right', text: paper ? 'The course, the exam and the year are right.' : 'The course and the folder are right.' },
+    { key: 'whole', text: 'It is complete and can be read: no page is missing, cut off or blurred.' },
+    { key: 'clean', text: paper ? 'It is only the question paper: no answers, and no private details of other people.' : 'It is useful study material without private details of other people.' },
+  ];
+}
+
 /** Pages that must have been on the moderator's screen: all of them, or for long files the first, the last, some between and every page with a warning. */
 export function pagesToSee(u: UploadRow): number[] {
   if (!u.cleaned_key || publishType(u) !== 'application/pdf') return [];
@@ -47,13 +57,13 @@ export function pagesToSee(u: UploadRow): number[] {
 export function assertReviewed(u: UploadRow, seen: number[], ticked: string[]): void {
   const left = pagesToSee(u).filter((p) => !seen.includes(p));
   if (left.length) throw new HttpProblem(409, 'not_seen', 'Please look at every page first', `Not seen yet: ${pagesText(left.slice(0, 20))}.`);
-  const open = warnings(u).filter((w) => !ticked.includes(w.key));
-  if (open.length) throw new HttpProblem(409, 'not_ticked', 'Please tick every warning first', open.map((w) => w.text).join(' '));
+  const open = [...points(u), ...warnings(u)].filter((w) => !ticked.includes(w.key));
+  if (open.length) throw new HttpProblem(409, 'not_ticked', 'Please tick every point first', open.map((w) => w.text).join(' '));
 }
 
 /** Loads and locks an upload that this moderator may decide on. */
-export async function lockForReview(c: PoolClient, mod: User, id: string): Promise<UploadRow> {
-  await c.query(`SET LOCAL lock_timeout = '4s'`);                        // the workers hold the row while they read a file
+export async function lockForReview(c: PoolClient, mod: User, id: string, seconds = 4): Promise<UploadRow> {
+  await c.query(`SET LOCAL lock_timeout = '${Math.floor(seconds)}s'`);                        // the workers hold the row while they read a file
   const u = await getUpload(c, id, true).catch((e: { code?: string }) => { throw e.code === '55P03' ? new HttpProblem(409, 'busy', 'The computer is working on this file', 'Try again in a minute.') : e; });
   if (!u) throw new HttpProblem(404, 'not_found', 'Upload not found');
   if (u.user_id === mod.sub) throw new HttpProblem(403, 'own_upload', 'Nobody decides on their own upload');
@@ -206,6 +216,27 @@ export async function orderQueue(deps: { config: Config; pool: Pool }, mod: User
   await deps.pool.query(
     `UPDATE uploads.uploads u SET queue_pos = x.n FROM (SELECT q.id, array_position($1::uuid[], q.id) AS n FROM uploads.uploads q
        WHERE q.id = ANY ($1::uuid[]) AND q.status = 'prepared' AND q.read_at IS NULL AND q.user_id <> $2 FOR UPDATE SKIP LOCKED) x WHERE u.id = x.id`, [ids, mod.sub]);
+}
+
+/** Pages the computer really looks at: a long scan is read in samples (ocr_sample in the workers). Turning the other pages costs little. */
+export const readingWork = (pages: number): number => Math.min(pages, 17) + pages / 40;
+/** The worker looks at this once a second, stops, and lets go of the file. */
+export const stopReading = (pool: Pool, id: string) => pool.query(`UPDATE uploads.reading SET stop = true WHERE upload_id = $1`, [id]);
+export async function progressOf(pool: Pool): Promise<Map<string, number>> {
+  return new Map((await pool.query<{ upload_id: string; p: number }>(`SELECT upload_id, CASE WHEN total > 0 THEN least(99, done * 100 / total) ELSE 0 END AS p FROM uploads.reading`)).rows.map((r) => [r.upload_id, r.p]));
+}
+/** To the end of the queue, also when the computer is reading it: it begins again when its turn comes. */
+export async function pushBack(deps: { config: Config; pool: Pool }, mod: User, id: string): Promise<void> {
+  assertModerator(mod, deps.config);
+  await stopReading(deps.pool, id);
+  await inTx(deps.pool, async (c) => {
+    const u = await lockForReview(c, mod, id, 15);
+    if (u.status !== 'prepared' || u.read_at) throw new HttpProblem(409, 'read_already', 'The computer has read this file already');
+    const others = (await readingQueue(deps.pool, mod.sub)).map((x) => x.id).filter((x) => x !== id);
+    await c.query(`UPDATE uploads.uploads u SET queue_pos = x.n FROM (SELECT q.id, array_position($1::uuid[], q.id) AS n FROM uploads.uploads q
+      WHERE q.id = ANY ($1::uuid[]) AND q.status = 'prepared' AND q.read_at IS NULL FOR UPDATE SKIP LOCKED) x WHERE u.id = x.id`, [[...others, id]]);
+    await audit(c, mod, 'queue_back', id, { title: u.title });
+  });
 }
 
 /** Waiting in one course: old ones first so that nobody waits for ever, then the most readable. */

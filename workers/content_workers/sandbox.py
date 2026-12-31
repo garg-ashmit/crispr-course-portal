@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,7 +61,18 @@ def _uid_task_count() -> int:
     return n
 
 
-def run_job(jobdir: Path, spec: dict, cfg: SandboxConfig) -> dict:
+def _progress(jobdir: Path) -> tuple[int, int]:
+    """What the child says about itself: two numbers, nothing else of it is believed."""
+    try:
+        with open(jobdir / "progress", "rb") as f:
+            done, total = f.read(40).split(b"/")
+        return min(int(done), 100_000), min(int(total), 100_000)
+    except (OSError, ValueError):
+        return 0, 0
+
+
+def run_job(jobdir: Path, spec: dict, cfg: SandboxConfig, tick=None) -> dict:
+    """`tick(done, total)` is called every second while the job runs. What it raises ends the job."""
     """jobdir must already contain `input`. Returns the child's result.json (ok facts or an error verdict)."""
     spec = {**spec, "limits": {
         "cpu_seconds": cfg.cpu_seconds, "memory_bytes": cfg.memory_bytes, "file_bytes": cfg.file_bytes,
@@ -75,7 +87,18 @@ def run_job(jobdir: Path, spec: dict, cfg: SandboxConfig) -> dict:
             start_new_session=True,                     # own process group so the whole tree can be killed
         )
         try:
-            rc = proc.wait(timeout=cfg.timeout_seconds)
+            if tick is None:
+                rc = proc.wait(timeout=cfg.timeout_seconds)
+            else:
+                end = time.monotonic() + cfg.timeout_seconds
+                while True:
+                    try:
+                        rc = proc.wait(timeout=1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() > end:
+                            raise
+                    tick(*_progress(jobdir))
         except subprocess.TimeoutExpired:
             _kill_group(proc)
             raise SandboxFailure("processing_timeout", f"no verdict within {cfg.timeout_seconds}s") from None

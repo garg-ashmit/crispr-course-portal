@@ -192,14 +192,18 @@ def _outbox(db: psycopg.Connection, type_: str, envelope: dict, data: dict) -> N
                [type_, corr, Jsonb(data)])
 
 
-def _job_on_clean(row: dict, spec: dict, cfg: Config, store: Storage, use, key: str = "cleaned_key") -> None:
+class Stopped(Exception):
+    """A moderator took the file away from the computer."""
+
+
+def _job_on_clean(row: dict, spec: dict, cfg: Config, store: Storage, use, key: str = "cleaned_key", tick=None) -> None:
     """Runs a sandboxed job on the standardized PDF of an upload (or another of its files) and hands (result, output folder) to `use`."""
     jobdir = Path(tempfile.mkdtemp(prefix="job-", dir=cfg.tmp_dir))
     try:
         store.download(row["bucket"], row[key], str(jobdir / "input"), 2 * cfg.max_file_bytes)
         with _Stage(spec["mode"]):
             r = run_job(jobdir, {**spec, "ocr_langs": cfg.ocr_langs, "text_max_chars": cfg.text_max_chars},
-                        SandboxConfig(timeout_seconds=cfg.sandbox_timeout, cpu_seconds=cfg.sandbox_cpu, memory_bytes=cfg.sandbox_memory))
+                        SandboxConfig(timeout_seconds=cfg.sandbox_timeout, cpu_seconds=cfg.sandbox_cpu, memory_bytes=cfg.sandbox_memory), **({"tick": tick} if tick else {}))
         if not r.get("ok"):
             raise RuntimeError(f"{spec['mode']} failed: {r}")
         use(r, jobdir / "out")
@@ -298,7 +302,23 @@ def read_next(cfg: Config, store: Storage) -> bool:
 
         if _is_pdf(row):
             try:
-                _job_on_clean(row, {"mode": "read", "ocr_parallel": cfg.ocr_parallel}, cfg, store, use)
+                # a second connection: the first one keeps the file locked, and nobody would see its progress before the end
+                with psycopg.connect(cfg.database_url, autocommit=True) as live:
+                    live.execute("INSERT INTO uploads.reading (upload_id) VALUES (%s) ON CONFLICT (upload_id) DO UPDATE SET done = 0, total = 0, stop = false, at = now()", [row["id"]])
+
+                    def tick(done: int, total: int) -> None:
+                        r = live.execute("UPDATE uploads.reading SET done = %s, total = %s WHERE upload_id = %s RETURNING stop", [done, total, row["id"]]).fetchone()
+                        if r and (r["stop"] if isinstance(r, dict) else r[0]):
+                            raise Stopped
+
+                    try:
+                        _job_on_clean(row, {"mode": "read", "ocr_parallel": cfg.ocr_parallel}, cfg, store, use, tick=tick)
+                    finally:
+                        live.execute("DELETE FROM uploads.reading WHERE upload_id = %s", [row["id"]])
+            except Stopped:
+                db.rollback()                                    # the moderator waits for this file and gets it now
+                logger.info("reading stopped by a moderator", extra={"fields": {"upload_id": str(row["id"])}})
+                return True
             except (SandboxFailure, RuntimeError) as e:          # never blocks the review: the moderator is told that nobody read it
                 logger.warning("could not read the document: %s", e)
                 checks["read"] = "failed"

@@ -125,6 +125,13 @@ def _read(src: str, out: str, spec: dict) -> dict:
     texts, scans = page_texts(src)
     chosen = sample_pages(scans, int(spec.get("ocr_sample", 17)))
 
+    ready = [0]
+
+    def say(more: int) -> None:                             # for the moderator's queue: pages done / pages to read
+        ready[0] += more
+        with open("progress", "w", encoding="ascii") as f:
+            f.write(f"{ready[0]}/{len(chosen)}")
+
     def one(i: int) -> tuple[int, PageText]:
         png = os.path.join(out, f"ocr_{i}.png")
         render_page(src, i, png)
@@ -132,6 +139,9 @@ def _read(src: str, out: str, spec: dict) -> dict:
             return i, ocr_page(png, langs, timeout)
         finally:
             os.unlink(png)
+            say(1)
+
+    say(0)
 
     with ThreadPoolExecutor(int(spec.get("ocr_parallel", 4))) as pool:
         read = dict(pool.map(one, chosen))

@@ -271,3 +271,23 @@ def test_names_of_people_who_commented_on_slides_go():
     for name, xml in fx.slide_authors().items():
         out = _anonymous(name, xml.encode()).decode()
         assert "Asha" not in out and 'name="Author" initials="A"' in out and ("lastIdx" in out or 'id="{1}"' in out)
+
+
+def test_a_moderator_stops_the_reading(cfg, store, db, make_upload, monkeypatch):
+    uid, env = make_upload(fx.text_pdf())
+    assert pipeline.process(env, cfg, store) == "prepared"
+    db.execute("UPDATE uploads.uploads SET submitted_at = now(), queue_pos = 1 WHERE id = %s", [uid])
+    seen = []
+
+    def slow(row, spec, _cfg, _store, use, key="cleaned_key", tick=None):
+        tick(3, 17)
+        seen.append(db.execute("SELECT done, total FROM uploads.reading WHERE upload_id = %s", [uid]).fetchone())
+        db.execute("UPDATE uploads.reading SET stop = true WHERE upload_id = %s", [uid])
+        tick(4, 17)
+        raise AssertionError("not stopped")
+
+    monkeypatch.setattr(pipeline, "_job_on_clean", slow)
+    assert pipeline.read_next(cfg, store)
+    assert seen == [{"done": 3, "total": 17}]
+    assert db.execute("SELECT read_at FROM uploads.uploads WHERE id = %s", [uid]).fetchone()["read_at"] is None
+    assert not db.execute("SELECT 1 FROM uploads.reading").fetchone()

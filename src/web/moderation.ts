@@ -6,7 +6,7 @@ import {
   MATERIAL_TYPES, UPLOAD_EXAMS, UUID_RE, approve, assertModerator, editFooter, fileName, getUpload, paperAt, publishKey, publishType, reject, waitingCourses, type UploadRow,
 } from '../content/service.js';
 import { findStarts } from '../content/guess.js';
-import { PAGES_PER_MINUTE, cutsOf, editDetails, editMaterial, orderQueue, pagesToSee, readingNow, readingQueue, recut, undo, undoable, waitingIn, warnings } from '../content/review.js';
+import { PAGES_PER_MINUTE, cutsOf, editDetails, editMaterial, orderQueue, pagesToSee, readingNow, readingQueue, recut, undo, undoable, waitingIn, warnings, points, progressOf, pushBack, readingWork, stopReading } from '../content/review.js';
 import { originalGone } from '../people/erase.js';
 import { HttpProblem } from '../problem.js';
 import type { ObjectStore } from '../storage/object-store.js';
@@ -79,17 +79,18 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
    * its menu; dragging changes the order; one big file can be thrown out before it holds up all the others.
    */
   const strip = async (s: Session): Promise<Raw> => {
-    const list = await readingQueue(pool, s.sub), busy = await readingNow(pool, list.map((x) => x.id));
+    const list = await readingQueue(pool, s.sub), [busy, far] = await Promise.all([readingNow(pool, list.map((x) => x.id)), progressOf(pool)]);
+    const work = (x: { id: string; pages: number }) => readingWork(x.pages) * (1 - (busy.has(x.id) ? far.get(x.id) ?? 0 : 0) / 100), first = list.find((x) => busy.has(x.id)), total = list.reduce((a, x) => a + work(x), 0);
     const rows = [...list.filter((x) => busy.has(x.id)), ...list.filter((x) => !busy.has(x.id))], pages = rows.reduce((a, x) => a + x.pages, 0);
     let before = 0;
     const min = (n: number) => `${n} min`;
-    return html`<div class="ocr-head"><button type="button" class="ocr-fold" aria-expanded="true" aria-controls="ocr-list"><b>OCR queue</b><span>${rows.length ? `${rows.length} file${rows.length === 1 ? '' : 's'}, ${pages} page${pages === 1 ? '' : 's'}, about ${min(Math.max(1, Math.ceil(pages / PAGES_PER_MINUTE)))}` : 'empty, every file has been read'}</span></button></div>
+    return html`<div class="ocr-head"><button type="button" class="ocr-fold" aria-expanded="true" aria-controls="ocr-list"><b>OCR queue</b><span>${rows.length ? `${rows.length} file${rows.length === 1 ? '' : 's'}, ${pages} page${pages === 1 ? '' : 's'}, about ${min(Math.max(1, Math.ceil(total / PAGES_PER_MINUTE)))}${first ? `. Reading now: ${far.get(first.id) ?? 0} %` : ''}` : 'empty, every file has been read'}</span></button></div>
       ${rows.length ? html`<ol id="ocr-list" class="ocr-list">${rows.map((x, i) => {
-        before += x.pages; const own = Math.max(1, Math.ceil(x.pages / PAGES_PER_MINUTE)), now = busy.has(x.id), big = x.pages >= 60;
+        before += work(x); const own = Math.max(1, Math.ceil(readingWork(x.pages) / PAGES_PER_MINUTE)), pc = far.get(x.id) ?? 0, now = busy.has(x.id), big = x.pages >= 60;
         return html`<li class="ocr-doc ${now ? 'now' : ''} ${big ? 'big' : ''}" data-id="${x.id}" ${now ? '' : raw('draggable="true"')} tabindex="0" aria-label="${i + 1}. ${x.title}, ${x.pages} pages${now ? ', being read' : ''}">
           <span class="ocr-pic">${x.thumb ? html`<img src="/moderate/${x.id}/thumb" alt="" loading="lazy" decoding="async" draggable="false">` : html`<i>PDF</i>`}</span>
-          <span class="ocr-t"><b>${x.title}</b><span>${x.pages} page${x.pages === 1 ? '' : 's'}${big ? ', large' : ''}</span><span>${now ? 'Reading now' : `Ready in ${min(Math.max(1, Math.ceil(before / PAGES_PER_MINUTE)))}`}</span></span>
-          <span class="ocr-more"><span>${x.course}, sent by ${x.who}. Takes ${min(own)}.</span>${now ? html`<span>It is being read at the moment.</span>` : html`<span class="ocr-acts"><button type="button" data-move="first" ${i === (busy.size ? busy.size : 0) ? raw('disabled') : ''}>Read next</button><button type="button" data-move="left" aria-label="One place earlier">◀</button><button type="button" data-move="right" aria-label="One place later">▶</button><button type="button" class="away" data-move="out">Throw out</button></span>`}</span></li>`; })}</ol>` : ''}`;
+          <span class="ocr-t"><b>${x.title}</b><span>${x.pages} page${x.pages === 1 ? '' : 's'}${big ? ', large' : ''}</span><span>${now ? `Reading now, ${pc} %` : `Ready in ${min(Math.max(1, Math.ceil(before / PAGES_PER_MINUTE)))}`}</span></span>
+          ${now ? html`<progress class="ocr-bar" max="100" value="${pc}" aria-label="Read so far">${pc} %</progress>` : ''}<span class="ocr-more"><span>${x.course}, sent by ${x.who}. Takes ${min(own)}.</span>${now ? html`<span class="ocr-acts"><button type="button" data-move="back">Push to the end</button><button type="button" class="away" data-move="out">Stop and throw out</button></span>` : html`<span class="ocr-acts"><button type="button" data-move="first" ${i === (busy.size ? busy.size : 0) ? raw('disabled') : ''}>Read next</button><button type="button" data-move="left" aria-label="One place earlier">◀</button><button type="button" data-move="right" aria-label="One place later">▶</button><button type="button" data-move="back">To the end</button><button type="button" class="away" data-move="out">Throw out</button></span>`}</span></li>`; })}</ol>` : ''}`;
   };
   app.get('/moderate/strip', staff(async (_req, reply, s) => reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send((await strip(s)).s)));
 
@@ -112,7 +113,7 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
     for (const u of tab.rows) { const k = u.type === 'pyq' ? `${9999 - u.year}|${u.exam_type}` : String(FOLDERS.findIndex((f) => f.type === u.type)); groups.set(k, [...(groups.get(k) ?? []), u]); }
     const list = await Promise.all([...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(async ([, rows]) => ({ rows, best: rows[0]!.type === 'pyq' ? await paperAt(pool, code, rows[0]!.year, rows[0]!.exam_type ?? '') : undefined })));
     const sheet = (u: UploadRow, src: string) => html`<span class="sheet">${u.thumbnail_key ? html`<img src="${src}" alt="" loading="lazy" decoding="async">` : html`<b>${fileName(u).split('.').pop()!.toUpperCase()}</b>`}</span>`;
-    const card = (u: UploadRow) => { const w = warnings(u).length; return html`<div class="file pickable"><label class="tickbox"><input type="checkbox" name="id" value="${u.id}" aria-label="Select ${u.title}"></label>
+    const card = (u: UploadRow) => { const w = warnings(u).length; return html`<div class="file pickable"><label class="tickbox"><input type="checkbox" name="id" value="${u.id}" data-pyq="${u.type === 'pyq' ? '1' : ''}" aria-label="Select ${u.title}"></label>
           <a class="file" href="/moderate/view?id=${u.id}" data-open="${u.id}">${sheet(u, `/moderate/${u.id}/thumb`)}
           <span class="cap"><b>${u.type === 'pyq' ? u.uploader_student_id ?? u.uploader_name ?? 'unknown' : `${u.module ? `Module ${u.module}` : u.module === 0 ? 'Whole course' : 'Module not sure'} · ${academicYear(u.year)}`}</b>${u.type === 'pyq' ? '' : html`<span>${u.title}</span>`}
             <small>${u.type === 'pyq' ? '' : `${u.uploader_student_id ?? u.uploader_name ?? 'unknown'} · `}${fmtDate(u.submitted_at)}${u.pages ? ` · ${u.pages} p.` : ''}${u.readability !== null ? ` · readable ${u.readability}%` : ''}</small>
@@ -120,7 +121,8 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
     return d.send(reply, req, `${code} · Requests`, 'moderate', html`
       <form method="get" action="/moderate/view" id="pick" data-max="${MAX_COMPARE}" style="display:contents">
         <div class="folderhead"><div><a class="muted" href="/moderate">Manage requests</a><h1>${code} <span>${course?.title ?? ''}</span></h1></div>
-          <div class="acts"><button class="btn" type="submit" id="compare">Compare selected</button></div></div>
+          <p class="muted" style="margin:0">Tick files to decide several at once.</p></div>
+        <div class="pickbar" hidden role="toolbar" aria-label="Selected files"><b></b><button class="btn sm" type="button" data-many="approve">✓ Publish…</button><button class="btn yellow sm" type="button" data-many="effort">★ Good effort, 1 token</button><button class="btn red sm" type="button" data-many="reject">✕ Reject, 0 tokens</button><button class="btn ghost sm" type="submit" id="compare">Compare</button><button class="btn ghost sm" type="button" data-many="none">Clear</button><span role="status"></span></div>
         <nav class="tabs" aria-label="Kind of upload">${tabs.map((t) => html`<a href="/moderate/c/${code}?tab=${t.key}" class="${t === tab ? 'on' : ''}" ${t === tab ? raw('aria-current="page"') : ''}>${t.label} <b>${t.rows.length}</b></a>`)}</nav>
         ${tab.rows.length ? '' : html`<p class="lead">Nothing is waiting here.</p>`}
         ${list.map(({ rows, best }) => html`<section class="slot ${best ? 'has' : ''}">
@@ -148,7 +150,7 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
         ${best ? html`<div class="notice ok">✓ <a href="/items/${best.id}" target="_blank" rel="noopener">This paper is published already</a>.${u.replaces ? ' The student says this copy is clearer.' : ''}${best.readability !== null && u.readability !== null ? ` Readability: published ${best.readability}, this one ${u.readability}.` : ''}</div>` : ''}
         ${twin && twin.status === 'approved' ? html`<div class="notice err">Same file as <a href="/items/${twin.id}" target="_blank" rel="noopener">${twin.title}</a>.</div>` : ''}
         ${bundleNote(u)}
-        ${own ? '' : html`<div class="warns">${warnings(u).map((w) => html`<label class="check"><input type="checkbox" data-warn="${w.key}"><span>${w.text}</span></label>`)}</div>`}
+        ${own ? '' : html`<fieldset class="warns points"><legend>Check before publishing</legend>${points(u).map((w) => html`<label class="check"><input type="checkbox" data-warn="${w.key}"><span>${w.text}</span></label>`)}</fieldset><div class="warns">${warnings(u).map((w) => html`<label class="check"><input type="checkbox" data-warn="${w.key}"><span>${w.text}</span></label>`)}</div>`}
         <label>Name<input name="name" maxlength="60" value="${u.footer_author ?? ''}" ${pdf && !own ? '' : raw('disabled')}></label>
         <label>Quote<textarea name="quote" rows="2" maxlength="200" ${pdf && !own ? '' : raw('disabled')}>${u.footer_quote ?? ''}</textarea></label>
         <dl>${fact('Uploaded by', `${u.uploader_student_id ?? ''} ${u.uploader_name && u.uploader_name.toUpperCase() !== u.uploader_student_id ? `(${u.uploader_name})` : ''}${u.uploader_roles.includes('teacher') ? ', teacher' : ''}`)}
@@ -164,8 +166,8 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
         ${pyq && pdf && !own && ((u.pages ?? 1) > 1 || u.bundle_id) ? html`<button type="button" class="btn ghost sm" data-cuts>Fix the cuts</button>` : ''}
         <div class="decide"><p class="left" role="status"></p><p class="say" role="status"></p>
         ${own ? html`<div class="notice info">This is your own upload. Another moderator decides.</div>`
-          : html`<div class="acts"><button class="btn" type="button" data-do="approve" ${scanned ? '' : raw('disabled title="Files that were never scanned cannot be published"')}>✓ ${best ? 'Publish instead' : 'Publish'}</button>
-            ${best ? html`<button class="btn yellow" type="button" data-do="effort">★ Good effort</button>` : ''}<button class="btn red" type="button" data-do="reject">✕ Reject</button></div>`}</div></div></article>`;
+          : html`<div class="acts"><button class="btn" type="button" data-do="approve" ${scanned ? '' : raw('disabled title="Files that were never scanned cannot be published"')}>✓ ${best ? 'Publish instead' : 'Publish'} <small>3 tokens</small></button>
+            ${pyq ? html`<button class="btn yellow" type="button" data-do="effort">★ Good effort <small>1 token</small></button>` : ''}<button class="btn red" type="button" data-do="reject">✕ Reject <small>0 tokens</small></button></div>`}</div></div></article>`;
   }
   const waiting = (u: UploadRow | undefined): u is UploadRow => !!u?.submitted_at && u.status === 'prepared';
   app.get('/moderate/:id/panel', staff(async (req, reply, s) => {
@@ -229,8 +231,9 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
   };
   const deps = { config, pool, store };
   app.post('/moderate/:id/approve', act('approved', (s, id, b) => approve(deps, s, id, { seen: numbers(b.seen), ticked: String(b.ticked ?? '').split(','), replace: b.replace === '1' })));
-  app.post('/moderate/:id/reject', act('rejected', (s, id, b) => reject(deps, s, id, String(b.reason ?? ''))));
-  app.post('/moderate/:id/effort', act('effort', (s, id) => reject(deps, s, id, 'This paper is already published, from a better copy.', true)));
+  app.post('/moderate/:id/reject', act('rejected', async (s, id, b) => { if (b.stop === '1') await stopReading(pool, id); return reject(deps, s, id, String(b.reason ?? ''), false, b.stop === '1' ? 15 : 4); }));
+  app.post('/moderate/:id/back', act('queue_back', (s, id) => pushBack(deps, s, id)));
+  app.post('/moderate/:id/effort', act('effort', async (s, id, b) => { const u = await getUpload(pool, id), said = String(b.reason ?? '').trim(); return reject(deps, s, id, said || (u && await paperAt(pool, u.course, u.year, u.exam_type ?? '') ? 'This paper is already published, from a better copy.' : 'This copy could not be published.'), true); }));
   app.post('/moderate/:id/undo', act('undone', (s, id) => undo(deps, s, id)));
   app.post('/moderate/:id/details', act('edited', async (s, id, b) => ('exam' in b ? editDetails(deps, s, id, await paperFacts(pool, String(b.course ?? ''), String(b.exam ?? ''), Number(b.year))) : editMaterial(deps, s, id, await materialFacts(pool, b)))));
   app.post('/moderate/:id/cuts', act('cut', async (s, id, b) => {
