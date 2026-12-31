@@ -55,7 +55,7 @@ SETTINGS (deploy/.env, mode 600; change with set-env.sh)                        
   NOTICE                   text of a band on every page       IMAGE_REPO, IMAGE_TAG  which images             BACKUP_DIR  where backups go
   WORKERS_CPUS             6       processors the workers may use (not more than the machine has)              SLOW_LANE_MIN_FREE_MEMORY  3221225472
   SLOW_LANE_MAX_LOAD_PERCENT 80      reading (OCR) waits while the processors are busier than this (average of 5 minutes)
-  OIDC_CLIENT_ID content-portal | OIDC_AUDIENCE urn:crisper:api | HOME_URL (default: Crispr One) | SESSION_RECHECK_SECONDS 3000 | MAX_FORM_UPLOAD_BYTES 52428800
+  OIDC_CLIENT_ID content-portal | OIDC_AUDIENCE urn:crisper:api | HOME_URL (default: Crispr One) | STAFF_URL (moderator portal) | REPO_URL | SESSION_RECHECK_SECONDS 3000 | MAX_FORM_UPLOAD_BYTES 52428800
   APP_ENV                  setup   first part of storage keys; "production" is strict even on localhost        MODERATION_REQUIRES_MFA true | LOG_LEVEL info
   POSTGRES_PASSWORD CONTENT_MIGRATE_PASSWORD CONTENT_APP_PASSWORD CONTENT_RO_PASSWORD                 SECRET  setup.sh. Change: delete the line, ./setup.sh stops at the login; then
                              docker compose -p content-portal exec db psql -U postgres  and  \password <role>  with the new value (postgres needs none inside its container)
