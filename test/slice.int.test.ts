@@ -338,9 +338,9 @@ describe.skipIf(!url)('thin slice (database)', () => {
 
     it('keeps the last chosen side in the switch on pages that belong to neither', async () => {
       const s = await signIn(student);
-      const at = async (cp_mode: string) => /<nav class="modes ([a-z]*)/.exec((await app.inject({ url: '/gpa', cookies: { ...s.cookies, cp_mode } })).body)?.[1];
-      expect(await at('pyq')).toBe('right');
-      expect(await at('material')).toBe('');
+      const at = async (cp_mode: string) => /<a href="[^"]*" data-side="([a-z]+)" class="on"/.exec((await app.inject({ url: '/gpa', cookies: { ...s.cookies, cp_mode } })).body)?.[1];
+      expect(await at('pyq')).toBe('pyq');
+      expect(await at('material')).toBe('material');
     });
 
     it('gives scripts an address that changes with every new version', async () => {
