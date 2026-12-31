@@ -8,6 +8,7 @@ import { HttpProblem, problemBody } from './problem.js';
 import type { Caller, Verifier } from './auth/oidc.js';
 import { registerOutboxMetrics } from './outbox/relay.js';
 import type { ObjectStore } from './storage/object-store.js';
+import { portalRoutes } from './moderation/portal.js';
 import { summaryRoute } from './moderation/summary.js';
 import { uploadRoutes } from './uploads/routes.js';
 import { Gauge } from 'prom-client';
@@ -141,6 +142,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
       return { sub: p.sub, email: p.email, roles: p.roles };
     });
     summaryRoute(v1, readPool);
+    portalRoutes(v1, { config, pool, store });
     await uploadRoutes(v1, { config, pool, readPool, store });
   }, { prefix: '/v1' });
 

@@ -33,7 +33,7 @@ export async function coursesOf(pool: Pool, mode: Mode, programme: string): Prom
   const r = await pool.query<Course & { semester: number }>(
     `SELECT c.code, c.title, c.credits, o.semester, ${files(mode)}
        FROM catalogue.course_offerings o JOIN catalogue.courses c ON c.code = o.course_code
-      WHERE o.programme = $1 ORDER BY o.semester, c.code`, [programme]);
+      WHERE o.programme = $1 AND (c.retired_at IS NULL OR EXISTS (SELECT 1 FROM uploads.uploads u WHERE u.course = c.code AND u.status = 'approved')) ORDER BY o.semester, c.code`, [programme]);
   return r.rows;
 }
 
@@ -62,7 +62,7 @@ export async function findCourses(pool: Pool, mode: Mode, query: string, limit =
               + CASE WHEN strpos(lower(c.title), $1) > 0 THEN 1 ELSE 0 END
               + greatest(similarity($1, lower(c.title)), word_similarity($1, lower(c.title)), 0.9 * word_similarity($1, lower(c.aliases))) AS score,
               EXISTS (SELECT 1 FROM catalogue.course_offerings o WHERE o.course_code = c.code) AS current
-         FROM catalogue.courses c)
+         FROM catalogue.courses c WHERE c.retired_at IS NULL OR EXISTS (SELECT 1 FROM uploads.uploads u WHERE u.course = c.code AND u.status = 'approved'))
      SELECT code, title, credits, ${files(mode, 's.code')} FROM s WHERE score >= 0.34 ORDER BY score + CASE WHEN current THEN 0.3 ELSE 0 END DESC, code LIMIT $3   -- old codes after today's`,
     [q, q.replace(/[\s-]/g, ''), limit]);
   return r.rows;
