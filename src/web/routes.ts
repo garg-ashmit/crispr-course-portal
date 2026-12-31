@@ -17,6 +17,9 @@ import { toggleVote, votesFor } from '../content/material.js';
 import { HttpProblem } from '../problem.js';
 import { draftRoutes } from './drafts.js';
 import { MODE_COOKIE, libraryRoutes } from './library.js';
+import { brotliCompress, constants, gzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { docsPage } from './docs.js';
 import { moderationRoutes } from './moderation.js';
 import { academicYear } from '../catalogue/service.js';
 import type { ObjectStore } from '../storage/object-store.js';
@@ -58,6 +61,17 @@ const VENDOR: Record<string, string> = {
 };
 const CSP_BASE = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; form-action 'self' ISSUER; frame-src https://www.youtube-nocookie.com; media-src 'self' https:; frame-ancestors 'none'; base-uri 'none'";
 
+/** Scripts are sent compressed: the PDF reader has 1.7 MB, about 0.45 MB compressed. Packed once for each file, then kept in memory. */
+const packed = new Map<string, Promise<Buffer>>();
+function pack(name: string, body: Buffer, accept: string): { enc: 'br' | 'gzip'; body: Promise<Buffer> } | undefined {
+  const enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : undefined;
+  if (!enc || body.length < 2048) return undefined;
+  const key = `${enc}:${name}:${body.length}`;
+  let p = packed.get(key);
+  if (!p) packed.set(key, p = enc === 'br' ? promisify(brotliCompress)(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 7, [constants.BROTLI_PARAM_SIZE_HINT]: body.length } }) : promisify(gzip)(body));
+  return { enc, body: p };
+}
+
 export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<void> {
   const { config, pool, readPool, store, oidc } = deps;
   // signing in and out leads from one of our forms to the login server; browsers check every step of such a chain
@@ -88,7 +102,7 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
     const n = req.session?.accessToken ? await unread(req.session.sub, req.session.accessToken) : undefined;
     return reply.status(typeof extra === 'number' ? extra : 200).header('content-security-policy', CSP).header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'same-origin').header('cache-control', 'no-store')
-      .type('text/html; charset=utf-8').send(page({ title, mode, active, wide: typeof extra === 'object' && extra.wide, homeUrl: config.web.homeUrl, notice: config.notice, body, user: pageUser(req.session, req.waiting, n) }));
+      .type('text/html; charset=utf-8').send(page({ title, mode, active, wide: typeof extra === 'object' && extra.wide, homeUrl: config.web.homeUrl, staffUrl: config.web.staffUrl, repoUrl: config.web.repoUrl, notice: config.notice, body, user: pageUser(req.session, req.waiting, n) }));
   };
 
   // HTML error pages for the web routes (the /v1 API keeps problem+json).
@@ -103,7 +117,7 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
     }
     return send(reply, req, p.title, '', html`<h1>${p.title}</h1>${p.detail ? html`<p class="lead">${p.detail}</p>` : ''}
       <p class="muted">Reference: <code>${req.id}</code></p>
-      <p style="display:flex;gap:12px;flex-wrap:wrap">${p.status === 401 ? html`<a class="btn" href="/login">Sign in</a>` : ''}<a class="btn ghost" href="/">Back to Content</a></p>`, p.status);
+      <p style="display:flex;gap:12px;flex-wrap:wrap">${p.status === 401 ? html`<a class="btn" href="/login">Sign in</a>` : ''}<a class="btn ghost" href="/">Back to the Library</a></p>`, p.status);
   });
 
   function needUser(req: FastifyRequest): Session {
@@ -125,9 +139,13 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
     const f = (req.params as { file: string }).file;
     const type = ASSETS[f];
     if (!type) throw new HttpProblem(404, 'not_found', 'Not found');
-    reply.header('cache-control', f.endsWith('.js') || f.endsWith('.css') ? 'no-cache' : 'public, max-age=86400').type(type);
+    // an address with a version never changes its content
+    reply.header('cache-control', (req.query as { v?: string }).v ? 'public, max-age=31536000, immutable' : f.endsWith('.js') || f.endsWith('.css') ? 'no-cache' : 'public, max-age=604800').type(type);
     // Mozilla's PDF viewer is copied next to the assets by the Dockerfile; during development it comes from the package
-    return readFile(join(deps.assetsDir, f)).catch((err: unknown) => { if (f in VENDOR) return readFile(join('node_modules', VENDOR[f]!)); throw err; });
+    const body = await readFile(join(deps.assetsDir, f)).catch((err: unknown) => { if (f in VENDOR) return readFile(join('node_modules', VENDOR[f]!)); throw err; });
+    const p = /javascript|css/.test(type) ? pack(f, body, req.headers['accept-encoding'] ?? '') : undefined;
+    if (!p) return reply.send(body);
+    return reply.header('content-encoding', p.enc).header('vary', 'accept-encoding').send(await p.body);
   });
 
   // schemes and syllabi of the college: not part of this repository (RUNBOOK.txt, YOUR COLLEGE)
@@ -207,7 +225,7 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
           ${req.session ? html`<a class="btn dark" href="/items/${u.id}/download">Download (${fmtBytes(Number(u.size_bytes ?? 0))})</a>` : html`<a class="btn dark" href="/login?return_to=${encodeURIComponent(`/items/${u.id}`)}">Sign in to read</a>`}</div></div>
       <div class="meta"><span class="pill">${u.course}</span><span class="pill grey">Semester ${u.semester}</span><span class="pill grey">${academicYear(u.year)}</span>
         <span class="pill grey">${TYPE_LABEL[u.type] ?? u.type}</span>${u.exam_type ? html`<span class="pill grey">${EXAM_LABEL[u.exam_type] ?? ''}</span>` : ''}${u.module ? html`<span class="pill grey">Module ${u.module}</span>` : ''}</div>
-      ${req.session && kind ? html`<div id="viewer" data-kind="${kind}" data-src="/items/${u.id}/view" data-pages="${u.pages ?? 1}" data-title="${u.title}"><p class="muted">Opening the file...</p></div>` : ''}
+      ${req.session && kind ? html`<div id="viewer" data-kind="${kind}" data-src="/items/${u.id}/view" data-pages="${u.pages ?? 1}" data-title="${u.title}">${u.thumbnail_key ? html`<img class="first" src="/items/${u.id}/thumb" alt="">` : html`<p class="muted">Opening the file...</p>`}</div>${kind === 'pdf' ? raw('<link rel="modulepreload" href="/assets/pdf.min.mjs"><link rel="modulepreload" href="/assets/pdf.worker.min.mjs">') : ''}` : ''}
       <p class="muted" style="margin:0">Uploaded by ${u.uploader_name ?? 'a student'} · published ${fmtDate(u.decided_at)} · ${u.download_count} downloads${votes ? html` · <b>${votes.n} ${votes.n === 1 ? 'person finds' : 'people find'} this helpful</b>` : ''}</p>`, { mode: u.type === 'pyq' ? 'pyq' : 'material' });
   }));
 
@@ -217,6 +235,8 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
     if (!u || u.status !== 'approved' || !u.published_key) throw new HttpProblem(404, 'not_found', 'Not found');
     return streamFile(reply, u.published_bucket!, u.published_key, u, 'inline');
   }));
+
+  app.get('/docs', async (req, reply) => send(reply, req, 'Documentation', 'docs', docsPage({ repoUrl: config.web.repoUrl, helpUrl: new URL('/help', config.web.homeUrl).toString() })));
 
   app.get('/gpa', guard(async (req, reply, s) => {
     const titles = Object.fromEntries((await readPool.query<{ code: string; title: string }>(`SELECT code, title FROM catalogue.courses`)).rows.map((r) => [r.code, r.title]));

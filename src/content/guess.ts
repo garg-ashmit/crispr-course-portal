@@ -7,7 +7,8 @@ import { COLLEGE_NAMES, COLLEGE_WORDS } from './college.js';
  * Measured on 180 real papers: course 89% right and 4% wrong, exam 64 / 7, year 69 / 10. So everything is a suggestion the uploader confirms.
  */
 export type Trust = 'sure' | 'check';
-export interface Field<T> { value: T; trust: Trust }
+/** proposed: the printed name of a course that is not in the list */
+export interface Field<T> { value: T; trust: Trust; proposed?: string }
 export interface Guess { course?: Field<string>; exam?: Field<string>; year?: Field<number> }
 export interface KnownCourse { code: string; title: string; current: boolean }
 
@@ -45,6 +46,15 @@ export function readCourse(head: string, courses: KnownCourse[]): Field<string> 
   for (const m of head.matchAll(/\b([A-Z]{2,4})\s?[-–_ ]?\s?([0-9OoIl|SBZ]{3})\b/g)) {
     const c = by.get(normalizeCode(m[1]! + m[2]!.replace(/[OoIl|SBZ]/g, (x) => ({ O: '0', o: '0', I: '1', l: '1', '|': '1', S: '5', B: '8', Z: '2' })[x]!)));
     if (c) return { value: c.code, trust: best(c.title) >= 0.6 || head.replace(/\s/g, '').includes(c.title.replace(/\s/g, '')) ? 'sure' : 'check' };
+  }
+  // A clearly printed code that is not in the list (CSL 455: Topics in Artificial Intelligence) is a course of its own. The name alone would lead to a similar
+  // course (CSL 421: Artificial Intelligence), and the paper would be published in the wrong place.
+  const prefixes = new Set(courses.map((c) => c.code.replace(/\d.*$/, '')));
+  for (const m of head.slice(0, 900).matchAll(/^.{0,40}?\b([A-Z]{3})\s?[-–_ ]?\s?(\d{3})\s*(?:[:–—-]\s*(.{4,100}))?$/gm)) {
+    if (!prefixes.has(m[1]!)) continue;
+    const title = (m[3] ?? '').replace(/\s+/g, ' ').trim();
+    const same = title && courses.find((c) => c.current && likeness(c.title, title) >= 0.95);       // the same name: a digit was misread
+    return same ? { value: same.code, trust: 'check' } : { value: m[1]! + m[2]!, trust: 'check', ...(title ? { proposed: title } : {}) };
   }
   let top: { c: KnownCourse; s: number } | undefined;
   for (const c of courses) { const s = best(c.title) + (c.current ? 0.001 : 0); if (s > (top?.s ?? 0)) top = { c, s }; }

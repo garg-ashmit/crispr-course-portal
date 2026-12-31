@@ -44,7 +44,7 @@ podman run --rm --pod "$P" -e DATABASE_MIGRATE_URL="postgres://content_migrate:$
 
 common=(-e DATABASE_URL="postgres://content_app:$PG@localhost:5432/content" -e S3_ENDPOINT=http://localhost:3900 -e S3_ACCESS_KEY="$KEY" -e S3_SECRET_KEY="$S3" -e AMQP_URL="$AMQP" -e CLAMAV_HOST=127.0.0.1 --read-only --tmpfs /tmp --cap-drop ALL)
 run web --memory 384m "${common[@]}" -e APP_ENV=laptop -e PUBLIC_BASE_URL="http://localhost:$PORT" -e OIDC_ISSUER="http://localhost:$LOGIN" -e OIDC_AUDIENCE=urn:crisper:api -e PREP_MODE=workers -e LEDGER_MODE=stub \
-  -e NOTICE="Test on the laptop: only sample files, everything here is deleted afterwards." $P-web
+  ${TRY_WEB_ENV:-} -e NOTICE="Test on the laptop: only sample files, everything here is deleted afterwards." $P-web
 # the scanner may need minutes at the first start: many tries, five seconds apart
 run workers --memory 2500m --no-healthcheck "${common[@]}" -v $P-work:/work:U -e PORT=3100 -e MAX_ATTEMPTS=200 -e OCR_PARALLEL=2 -e SANDBOX_MEMORY_BYTES=1610612736 -e SLOW_LANE_MIN_FREE_MEMORY=400000000 -e SLOW_LANE_MAX_LOAD_PERCENT=1000 -e SLOW_LANE_MAX_DISK_PERCENT=98 $P-workers
 until_ok web 60 curl -fsS "http://localhost:$PORT/readyz"

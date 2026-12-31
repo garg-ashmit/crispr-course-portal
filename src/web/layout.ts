@@ -46,22 +46,21 @@ body{margin:0;background:#FFFFFF;color:#2B2B2B;font-family:'Montserrat',Helvetic
 a{color:#137A69}a:hover{color:#0F5F52}
 .band{margin:0;padding:8px 16px;background:#FBEFD9;color:#7A4B00;font-size:13px;line-height:18px;font-weight:600;text-align:center}
 .shell{min-height:100vh;display:flex;flex-direction:column}
-@media (min-width:721px){.top{position:sticky;top:0;z-index:18}}
-.top{display:flex;align-items:center;gap:0 28px;min-height:64px;padding:0 clamp(16px,3vw,40px);background:#FFFFFF;border-bottom:1px solid #E3E6E6}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
-.brand b{font-weight:700;font-size:18px;letter-spacing:.08em;color:#4A4A4A}
-.nav{display:flex;align-items:center;gap:24px;margin-left:auto;font-size:14px}
-.nav>a.link{display:flex;align-items:center;height:64px;border-top:3px solid transparent;border-bottom:3px solid transparent;color:#5B6363;font-weight:600;text-decoration:none;white-space:nowrap;transition:color .15s,border-color .15s}
-.nav>a.link:hover{color:#2B2B2B;border-bottom-color:#C8EDE6}.nav>a.link.on{color:#2B2B2B;border-bottom-color:#1FAE98}
+.top{position:sticky;top:0;z-index:18;background:#FFFFFF}
+.bar1{border-bottom:1px solid #E3E6E6}.bar1>div{max-width:1280px;height:64px;margin:0 auto;padding:0 24px;display:flex;align-items:center;gap:24px}
+.brand{flex:none;display:flex;align-items:center;gap:10px;text-decoration:none;color:#4A4A4A;font-weight:700;font-size:18px;letter-spacing:.08em;white-space:nowrap}.brand img{width:17px;height:36px}
+.nav{flex:1;display:flex;align-items:center;gap:4px;min-width:0}.nav .gap{flex:1}.nav .right{display:flex;align-items:center;gap:14px}
+.nav>a.link{display:flex;align-items:center;height:64px;padding:0 14px;border-top:3px solid transparent;border-bottom:3px solid transparent;color:#5B6363;font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}
+.nav>a.link:hover{color:#2B2B2B}.nav>a.link.on{color:#2B2B2B;border-bottom-color:#1FAE98}.out:after{content:"\\2197";margin-left:5px;font-size:12px}
+.bar2{background:#F6F8F8;border-bottom:1px solid #E3E6E6}.bar2>div{max-width:1280px;margin:0 auto;padding:0 24px;height:56px;display:flex;align-items:center;gap:28px}
+.bar2 a.sec{height:56px;display:flex;align-items:center;border-top:3px solid transparent;border-bottom:3px solid transparent;color:#5B6363;font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}.bar2 a.sec:hover{color:#2B2B2B}.bar2 a.sec.on{color:#2B2B2B;border-bottom-color:#1FAE98}
+.staffbar{font-size:13px;font-weight:600;color:#5B6363}
 .upbtn{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:999px;background:#137A69;color:#FFFFFF;font-weight:600;font-size:14px;transition:background .15s}.menu[open] .upbtn,.upbtn:hover{background:#0F5F52}
 .upbtn svg{transition:transform .2s}.menu[open] .upbtn svg{transform:rotate(180deg)}
 .btn.sm{min-height:40px;padding:0 16px;font-size:13px}
-.modes{position:relative;display:grid;grid-template-columns:1fr 1fr;background:#ECF2F1;border:1px solid #D5DEDC;border-radius:999px;padding:4px;width:min(320px,100%)}
-.modes a{transition:color .15s;position:relative;z-index:1;display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:700;color:#5B6363;text-decoration:none;white-space:nowrap}
-.modes a.on{color:#0D1B1D}
-.modes a:not(.on):hover{color:#2B2B2B}
-.modes i{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;background:#1FAE98;transition:transform .28s cubic-bezier(.3,1.2,.5,1)}
-.modes.right i{transform:translateX(100%)}
+.modes{flex:none;display:inline-flex;background:#ECF2F1;border:1px solid #D5DEDC;border-radius:999px;padding:3px}
+.modes a{display:flex;align-items:center;justify-content:center;min-height:34px;padding:0 18px;border-radius:999px;font-size:13px;font-weight:700;color:#5B6363;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+.modes a:hover{color:#2B2B2B}.modes a.on{background:#1FAE98;color:#0D1B1D}
 .badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#D8362A;color:#FFFFFF;font-size:12px;font-weight:700}
 .bell{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0 -8px;border-radius:999px;color:#4A4A4A;transition:background .15s}.bell:hover{background:#ECF2F1;color:#2B2B2B}.bell b{position:absolute;top:-4px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#D9604C;color:#FFFFFF;font-size:11px;font-weight:700;line-height:18px;text-align:center}
 .menu{position:relative}.menu summary{list-style:none;cursor:pointer;border-radius:999px}.menu summary::-webkit-details-marker{display:none}
@@ -78,7 +77,7 @@ a{color:#137A69}a:hover{color:#0F5F52}
 .pill.bad{background:#FBE3E1;color:#8A1F17}
 .linkbtn{font-family:inherit;font-size:12px;font-weight:600;color:#5B6363;background:none;border:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px;padding:0 4px;min-height:36px}
 .menu summary:hover .av,.menu[open] .av{border-color:#137A69}
-main{min-height:calc(100vh - 64px);width:100%;max-width:1280px;margin:0 auto;padding:40px;display:flex;flex-direction:column;gap:28px;flex:1}
+main{min-height:calc(100vh - 120px);width:100%;max-width:1280px;margin:0 auto;padding:36px 24px;display:flex;flex-direction:column;gap:28px;flex:1}
 h1{margin:0;font-size:32px;line-height:40px;font-weight:700;color:#4A4A4A}
 h2{margin:0;font-size:20px;line-height:28px;font-weight:700;color:#4A4A4A}
 p.lead{margin:0;font-size:16px;line-height:26px;color:#5B6363}
@@ -116,12 +115,12 @@ td{padding:12px;border-bottom:1px solid #E3E6E6;vertical-align:top}
 .tabs a.on{background:#1FAE98;border-color:#1FAE98;color:#0D1B1D}
 code{font-size:12px;background:#F6F8F8;border:1px solid #E3E6E6;border-radius:4px;padding:1px 4px;word-break:break-all}
 footer{margin-top:48px;background-color:#0D1B1D;background-image:radial-gradient(#1F3A3E 1.2px,transparent 1.2px);background-size:28px 28px;color:#ECF2F1}
-footer .in{max-width:1280px;margin:0 auto;padding:40px 40px 28px;display:flex;flex-wrap:wrap;gap:40px;justify-content:space-between}
+footer .in{max-width:1280px;margin:0 auto;padding:36px 24px 20px;display:flex;flex-wrap:wrap;gap:40px;justify-content:space-between}
 footer a{color:#ECF2F1;text-decoration:none}footer a:hover{color:#C8EDE6}
 footer .col{display:flex;flex-direction:column;gap:12px;font-size:14px}
 footer .h{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#B7C7C5}
 footer .bar{border-top:1px solid #1F3A3E}
-footer .bar div{max-width:1280px;margin:0 auto;padding:16px 40px;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;font-size:12px;line-height:18px;color:#B7C7C5}
+footer .bar div{max-width:1280px;margin:0 auto;padding:14px 24px;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;font-size:12px;line-height:18px;color:#B7C7C5}
 summary:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid #137A69;outline-offset:2px}
 .hero{display:flex;flex-direction:column;gap:12px}
 .find{position:relative;display:flex;gap:12px;max-width:760px}.find input{min-height:52px;font-size:16px;border-color:#B9C6C3}.find .btn{min-height:52px}
@@ -151,12 +150,14 @@ main.wide{max-width:none;padding-top:20px;padding-bottom:20px;gap:16px}
 .twin:hover{background:#137A69;color:#FFFFFF}.twin b{background:#1FAE98;color:#0D1B1D;border-radius:999px;padding:2px 9px;font-size:12px}
 .code{display:grid;grid-template-columns:84px minmax(0,1fr) auto auto;gap:4px 16px;align-items:center;min-height:44px;padding:4px 12px;border-bottom:1px solid #E3E6E6;font-size:14px;line-height:20px}
 .code b{color:#137A69}.code small{color:#5B6363}.code a{min-width:76px;text-align:right}.code[hidden],.codes[hidden]{display:none}
-/* narrow: name and menus first, the toggle in a row of its own */
-@media (max-width:900px){.top{flex-wrap:wrap;gap:8px 16px;padding-top:8px;padding-bottom:10px}.modes{order:3;width:100%}.nav{gap:18px}.nav>a.link{height:44px}}
-@media (max-width:520px){.brand b{display:none}.nav{gap:14px}.upbtn{padding:0 14px}}
-@media (max-width:420px){.nav{gap:12px}.upbtn{padding:0 12px}.upbtn svg{display:none}}
-@media (max-width:720px){.nav>a.link:not(.keep){display:none}.small-only{display:flex!important}.code{grid-template-columns:76px minmax(0,1fr)}.code a{text-align:left;min-width:0}.code a:first-of-type{grid-column:2}.code a:last-of-type{grid-column:2}
-.twin{right:16px;bottom:16px}.find{gap:8px}.find .btn{padding:0 16px}.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}.tabs a{flex:none}.files{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}main{padding:24px 16px}h1{font-size:26px;line-height:32px}footer .in,footer .bar div{padding-left:16px;padding-right:16px}}
+/* phone: the bar and the menu of Crispr One, the main places at the bottom */
+.mbtn,.bb,.drawer{display:none}
+@media (max-width:720px){.bar1>div{padding:0 12px 0 16px;gap:8px}.mbtn{display:flex;width:44px;height:44px;margin-left:-8px;align-items:center;justify-content:center;color:#4A4A4A;flex:none}.nav>a.link,.nav .ups{display:none}.bar2{display:none}
+.bb{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;height:60px;background:#FFFFFF;border-top:1px solid #E3E6E6;padding-bottom:env(safe-area-inset-bottom)}.bb a{flex:1;min-width:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:#5B6363;text-decoration:none}.bb a.on{color:#0A4339;box-shadow:inset 0 3px 0 #1FAE98}.bb .plus span{display:flex;align-items:center;justify-content:center;width:40px;height:28px;border-radius:999px;background:#1FAE98;color:#0D1B1D}
+footer{padding-bottom:calc(60px + env(safe-area-inset-bottom))}.twin{bottom:76px!important}
+.drawer:target{display:block;position:fixed;inset:0;z-index:50}.drawer .ov{position:absolute;inset:0;background:rgba(13,27,29,.45)}.drawer .sheetm{position:absolute;top:0;bottom:0;left:0;width:min(84vw,320px);background:#FFFFFF;overflow-y:auto;padding:16px 12px 24px;display:flex;flex-direction:column;gap:4px}.drawer h3{margin:12px 12px 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#5B6363}.drawer .sheetm a,.drawer .sheetm button{display:flex;align-items:center;min-height:48px;padding:0 12px;border-radius:8px;color:#2B2B2B;text-decoration:none;font:600 15px 'Montserrat',Helvetica,Arial,sans-serif;background:none;border:0;width:100%;text-align:left;cursor:pointer}.drawer .sheetm a:hover{background:#F6F8F8}.drawer .close{align-self:flex-end;width:44px!important;justify-content:center;padding:0!important}}
+@media (max-width:720px){.code{grid-template-columns:76px minmax(0,1fr)}.code a{text-align:left;min-width:0}.code a:first-of-type{grid-column:2}.code a:last-of-type{grid-column:2}
+.twin{right:16px;bottom:16px}.find{gap:8px}.find .btn{padding:0 16px}.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}.tabs a{flex:none}.files{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}main{padding:24px 16px}footer .col a{padding:2px 0}h1{font-size:26px;line-height:32px}footer .in,footer .bar div{padding-left:16px;padding-right:16px}}
 @keyframes pageIn{from{opacity:0}}
 main{animation:pageIn .2s ease-out}.swapped main{animation:none}
 /* shown only when an answer takes longer than a moment */
@@ -167,7 +168,12 @@ main{animation:pageIn .2s ease-out}.swapped main{animation:none}
 .vbar{display:flex;align-items:center;gap:6px;padding:8px 12px;background:#FFFFFF;border-bottom:1px solid #E3E6E6;font-size:13px;font-weight:600;color:#4A4A4A}.vbar .gap{flex:1}.vbar button{min-width:38px;height:36px;padding:0 10px;border:1px solid #D5DEDC;border-radius:8px;background:#FFFFFF;color:#4A4A4A;font:600 13px 'Montserrat',Helvetica,Arial,sans-serif;cursor:pointer}.vbar button:hover{background:#ECF2F1}.vbar input{width:56px;min-height:36px;padding:4px 6px;text-align:center;font-weight:600}
 .vbody{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;align-items:safe center;gap:16px;overscroll-behavior:contain;outline:0}.vbody .sheetp{flex:none;background:#FFFFFF;box-shadow:0 2px 14px rgba(13,27,29,.18);border-radius:3px;overflow:hidden}.vbody canvas{display:block;width:100%;height:100%}.vbody img{display:block;flex:none;max-width:none;box-shadow:0 2px 14px rgba(13,27,29,.18)}.vbody .office{flex:none;width:100%;max-width:1000px}
 .docs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;font-size:14px;color:#5B6363}.docs a{font-weight:600}
-@media (prefers-reduced-motion: reduce){main{animation:none}.course,.sheet,.nav>a.link,.modes i,.modes a{transition:none}.menu .drop,#wait{animation:none;transition:none}}
+.doc{display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px;align-items:start}.doc>nav{position:sticky;top:140px;display:flex;flex-direction:column;gap:2px;font-size:14px}.doc>nav a{padding:8px 10px;border-radius:8px;color:#5B6363;text-decoration:none;font-weight:600}.doc>nav a:hover{background:#F6F8F8;color:#2B2B2B}
+.doc section{display:flex;flex-direction:column;gap:12px;padding-bottom:28px;scroll-margin-top:140px}.doc h2{font-size:22px;line-height:30px}.doc h3{margin:6px 0 0;font-size:16px}.doc p,.doc li{margin:0;font-size:15px;line-height:25px;color:#4A4A4A}.doc ul,.doc ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:6px}.pic{margin:0}.pic>div{border-radius:12px;overflow-x:auto}.pic.thin>div{border:1px solid #C9CFCF}.pic svg{display:block;width:100%;height:auto}
+@media (max-width:860px){.doc{grid-template-columns:minmax(0,1fr);gap:16px}.doc>nav{position:static;flex-direction:row;overflow-x:auto;scrollbar-width:none}.doc>nav a{flex:none;border:1px solid #E3E6E6}.pic svg{min-width:900px}}
+#viewer .under{width:100%;height:100%;object-fit:cover;object-position:top;box-shadow:none}
+#viewer .first{display:block;width:min(900px,calc(100% - 36px));margin:18px auto;box-shadow:0 2px 14px rgba(13,27,29,.18);background:#FFFFFF}
+@media (prefers-reduced-motion: reduce){main{animation:none}.course,.sheet,.nav>a.link,.modes a{transition:none}.menu .drop,#wait{animation:none;transition:none}}
 `;
 
 /** The same bell as on Crispr One's pages. */
@@ -180,39 +186,46 @@ function initials(name: string): string {
   return name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 }
 
-export function page(opts: { title: string; user?: PageUser; mode?: 'pyq' | 'material'; wide?: boolean; active?: string; homeUrl: string; notice?: string; body: Raw }): string {
+export function page(opts: { title: string; user?: PageUser; mode?: 'pyq' | 'material'; wide?: boolean; active?: string; homeUrl: string; staffUrl?: string; repoUrl?: string; notice?: string; body: Raw }): string {
   const u = opts.user;
   const role = u ? (u.roles.find((r) => r !== 'student') ?? u.roles[0] ?? 'member') : '';
   const side = (m: 'pyq' | 'material', name: string) => html`<a href="/${m}" data-side="${m}" class="${opts.mode === m ? 'on' : ''}" ${opts.active === m ? raw('aria-current="page"') : ''}>${name}</a>`;
-  const link = (href: string, name: string | Raw, key: string, keep = false) => html`<a class="link ${opts.active === key ? 'on' : ''} ${keep ? 'keep' : ''}" href="${href}" ${opts.active === key ? raw('aria-current="page"') : ''}>${name}</a>`;
+  const now = (key: string) => (opts.active === key ? raw('aria-current="page"') : '');
+  const link = (href: string, name: string, key: string, out = false) => html`<a class="link ${opts.active === key ? 'on' : ''} ${out ? 'out' : ''}" href="${href}" ${now(key)}>${name}</a>`;
+  const sec = (href: string, name: string, key: string) => html`<a class="sec ${opts.active === key ? 'on' : ''}" href="${href}" ${now(key)}>${name}</a>`;
+  const home = (path: string) => new URL(path, opts.homeUrl).toString();
+  const icon = (d: string) => raw(`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`);
+  const low = (href: string, name: string, key: string, d: string) => html`<a href="${href}" class="${opts.active === key ? 'on' : ''}" ${key === 'pyq' || key === 'material' ? raw(`data-side="${key}"`) : ''} ${now(key)}>${icon(d)}${name}</a>`;
+  // Review pages belong to the moderator portal: they carry its name and none of the Library's menus.
+  const staff = opts.active === 'moderate';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(opts.title)} · Content</title><link rel="icon" href="/assets/logo-on-light.png"><style>${CSS}</style><script src="${asset('app.js')}" id="app" defer></script><script src="${asset('upload.js')}" type="module"></script><script src="${asset('material.js')}" type="module"></script></head><body><div class="shell">${opts.notice ? `<p class="band" role="note">${esc(opts.notice)}</p>` : ''}
-<header class="top">${html`
-  <a class="brand" href="/"><img src="/assets/logo-on-light.png" alt="" style="width:17px;height:36px"><b>Content</b></a>
-  <nav class="modes ${opts.mode === 'pyq' ? 'right' : ''}" aria-label="Section">${opts.mode ? raw('<i aria-hidden="true"></i>') : ''}${side('material', 'Course material')}${side('pyq', 'PYQs')}</nav>
-  <nav class="nav" aria-label="Main">
-    ${link('/gpa', 'GPA calculator', 'gpa')}${link(opts.homeUrl, 'Home', 'home')}${link('/codes', 'Course codes', 'codes')}
-    ${u?.moderator ? link('/moderate', html`Requests${u.waiting ? html`<span class="badge" aria-label="${u.waiting} waiting">${u.waiting > 99 ? '99+' : u.waiting}</span>` : ''}`, 'moderate', true) : ''}
-    ${u ? html`<details class="menu ups"><summary><span class="upbtn">Upload <svg width="10" height="7" viewBox="0 0 10 7" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary><div class="drop">
-      <a class="two" href="/upload?side=pyq">Question paper (PYQ)<small>A PDF or photos of the paper</small></a><a class="two" href="/upload?side=material">Course material<small>Notes, slides, assignments, lab files</small></a></div></details>
-    ${bell(u)}<details class="menu"><summary aria-label="Your menu"><span class="av" aria-hidden="true">${initials(u.name)}</span></summary><div class="drop">
-      <p><b>${u.name}</b><br>${role}</p><a href="/my">My uploads</a><a class="small-only" href="/gpa">GPA calculator</a><a class="small-only" href="/codes">Course codes</a><hr><a href="${opts.homeUrl}">Crispr One home</a><a href="${new URL('/account', opts.homeUrl).toString()}">Account</a>
+<title>${esc(opts.title)} · ${staff ? 'Moderator portal' : 'Library'}</title><link rel="icon" href="/assets/logo-on-light.png"><style>${CSS}</style><script src="${asset('app.js')}" id="app" defer></script><script src="${asset('upload.js')}" type="module"></script><script src="${asset('material.js')}" type="module"></script></head><body><div class="shell">${opts.notice ? `<p class="band" role="note">${esc(opts.notice)}</p>` : ''}
+<header class="top">${html`<div class="bar1"><div>
+  ${staff ? '' : html`<a class="mbtn" href="#menu" aria-label="Open the menu">${icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</a>`}
+  <a class="brand" href="${staff ? opts.staffUrl ?? '/moderate' : '/'}"><img src="/assets/logo-on-light.png" alt="">${staff ? 'Moderator portal' : 'Library'}</a>
+  <nav class="nav" aria-label="Main">${staff ? html`<a class="link on" href="/moderate" aria-current="page">Library requests</a><a class="link out" href="/">Library</a>` : html`${link(opts.homeUrl, 'Crispr One', 'home', true)}${link('/docs', 'Docs', 'docs')}${link(home('/help'), 'Help', 'help')}`}<span class="gap"></span>
+    <div class="right">${u ? html`${staff ? '' : html`<details class="menu ups"><summary><span class="upbtn">Upload <svg width="10" height="7" viewBox="0 0 10 7" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary><div class="drop">
+      <a class="two" href="/upload?side=pyq">Question paper (PYQ)<small>PDF or photographs of the paper</small></a><a class="two" href="/upload?side=material">Course material<small>Notes, slides, assignments, lab files</small></a></div></details>`}
+    ${bell(u)}<details class="menu"><summary aria-label="Account menu"><span class="av" aria-hidden="true">${initials(u.name)}</span></summary><div class="drop">
+      <p><b>${u.name}</b><br>${role}</p>${staff ? '' : html`<a href="/my">My uploads</a>`}<a href="${home('/account')}">Account</a>
       <form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="${u.csrf}"><button type="submit">Sign out</button></form></div></details>`
-      : html`<a class="btn dark sm" href="/login">Sign in</a>`}
-  </nav>`.s}
+      : html`<a class="btn dark sm" href="/login">Sign in</a>`}</div>
+  </nav></div></div>${staff ? '' : html`<div class="bar2"><div><nav class="modes" aria-label="Section">${side('material', 'Course material')}${side('pyq', 'PYQs')}</nav><nav class="secs" aria-label="Tools" style="display:flex;gap:28px">${sec('/codes', 'Course codes', 'codes')}${sec('/gpa', 'GPA calculator', 'gpa')}${u ? sec('/my', 'My uploads', 'my') : ''}</nav></div></div>`}`.s}
 </header>
+${staff ? '' : html`<div class="drawer" id="menu" role="dialog" aria-label="Menu"><a class="ov" href="#" aria-label="Close the menu" tabindex="-1"></a><div class="sheetm"><a class="close" href="#" aria-label="Close the menu">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</a><h3>Library</h3><a href="/codes">Course codes</a><a href="/gpa">GPA calculator</a>${u ? html`<a href="/my">My uploads</a>` : ''}<h3>More</h3><a class="out" href="${opts.homeUrl}">Crispr One</a><a href="/docs">Documentation</a><a href="${home('/help')}">Help</a>${opts.repoUrl ? html`<a href="${opts.repoUrl}" rel="noopener">★ Star the repository</a>` : ''}${u ? html`<form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="${u.csrf}"><button type="submit">Sign out</button></form>` : ''}</div></div>
+<nav class="bb" aria-label="Main">${low('/material', 'Material', 'material', '<path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4zM5 16a4 4 0 0 1 4-4h10"/>')}${low('/pyq', 'PYQs', 'pyq', '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>')}${u ? html`<a class="plus" href="/upload?side=${opts.mode ?? 'pyq'}"><span>${icon('<path d="M12 5v14M5 12h14"/>')}</span>Upload</a>` : ''}${low('/gpa', 'GPA', 'gpa', '<path d="M5 3h14v18H5zM8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/>')}${u ? low('/my', 'My uploads', 'my', '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>') : low('/codes', 'Codes', 'codes', '<path d="M5 6h14M5 12h14M5 18h9"/>')}</nav>`.s}
 <div id="wait" aria-hidden="true"></div>
 <main tabindex="-1" style="outline:0"${opts.wide ? ' class="wide"' : ''}>${opts.body.s}</main>
 <footer>
   <div class="in">
-    <div style="flex:1 1 280px;max-width:420px;display:flex;flex-direction:column;gap:16px">
-      <div style="display:flex;align-items:center;gap:12px"><img src="/assets/logo-on-dark.png" alt="" style="width:17px;height:36px"><div style="font-weight:700;font-size:18px;letter-spacing:.08em">Content</div></div>
-      <p style="margin:0;font-size:14px;line-height:22px;color:#B7C7C5">Question papers and course material from students and teachers. Every file is virus-scanned and checked by a moderator.</p>
+    <div style="flex:1 1 280px;max-width:420px;display:flex;flex-direction:column;gap:14px">
+      <div class="brand" style="color:#ECF2F1"><img src="/assets/logo-on-dark.png" alt="">${staff ? 'Moderator portal' : 'Library'}</div>
+      <p style="margin:0;font-size:14px;line-height:22px;color:#B7C7C5">Question papers and course material shared by students and teachers. Every file is scanned for viruses and reviewed before publication.</p>
+      <span style="font-size:13px;color:#B7C7C5">Created by Ashmit Garg</span>
     </div>
-    <nav aria-label="Footer" style="display:flex;flex-wrap:wrap;gap:48px">
-      <div class="col"><div class="h">Browse</div><a href="/pyq">PYQs</a><a href="/material">Course material</a><a href="/codes">Course codes</a><a href="/gpa">GPA calculator</a></div>
-      <div class="col"><div class="h">Contribute</div><a href="/upload?side=pyq">Upload PYQ</a><a href="/upload?side=material">Upload material</a><a href="/my">My uploads</a></div>
-      <div class="col"><div class="h">Crispr One</div><a href="${esc(opts.homeUrl)}">Home</a><a href="${esc(new URL('/account', opts.homeUrl).toString())}">Account</a></div>
+    <nav aria-label="Footer" style="display:flex;flex-wrap:wrap;gap:28px 48px">
+      <div class="col"><div class="h">Library</div><a href="/material">Course material</a><a href="/pyq">PYQs</a><a href="/codes">Course codes</a><a href="/gpa">GPA calculator</a><a href="/my">My uploads</a></div>
+      <div class="col"><div class="h">Support</div><a href="/docs">Documentation</a><a href="${esc(home('/help'))}">Get help</a><a href="${esc(opts.homeUrl)}">Crispr One</a>${opts.repoUrl ? `<a href="${esc(opts.repoUrl)}" rel="noopener">★ Star the repository</a>` : ''}</div>
     </nav>
   </div>
   <div class="bar"><div><span>CRISPR · Central Research Initiative and Student Public Relations</span><span>Sign-in is checked on our servers, never in your browser.</span></div></div>

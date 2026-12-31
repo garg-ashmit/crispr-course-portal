@@ -39,6 +39,10 @@ export interface Config {
     browseNeedsLogin: boolean;
     /** the Home button: Crispr One */
     homeUrl: string;
+    /** The moderator portal: its name leads there from the review pages. */
+    staffUrl?: string;
+    /** "Star the repository". */
+    repoUrl?: string;
   };
   /** inline = the web app marks uploads prepared itself after a content-type check (workers not deployed); workers = wait for upload.prepared */
   prepMode: 'inline' | 'workers';
@@ -112,6 +116,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       maxFormUploadBytes: Number(env.MAX_FORM_UPLOAD_BYTES ?? 50 * 1024 * 1024),
       browseNeedsLogin: (env.BROWSE_REQUIRES_LOGIN ?? 'true') === 'true',
       homeUrl: env.HOME_URL || `${new URL(issuer).origin}/`,
+      staffUrl: env.STAFF_URL || undefined,
+      repoUrl: env.REPO_URL || undefined,
     },
     prepMode: env.PREP_MODE === 'workers' ? 'workers' : 'inline',
     ledger: {

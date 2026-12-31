@@ -1,6 +1,6 @@
 // Pages change without a reload: the server's page is fetched and only its content is put in place. Every address still works on its own, and anything
 // unexpected (signed out, an error, another kind of page) falls back to a normal page load.
-const SOFT = /^\/(?:|codes|my|gpa|items\/[0-9a-f-]{36}|(?:pyq|material)(?:\/c\/[^/]+)?)$/;
+const SOFT = /^\/(?:|codes|my|gpa|docs|items\/[0-9a-f-]{36}|(?:pyq|material)(?:\/c\/[^/]+)?)$/;
 const store = window.sessionStorage;
 const side = (path = location.pathname) => /^\/(pyq|material)(\/|$)/.exec(path)?.[1];
 const remember = () => {
@@ -29,6 +29,9 @@ function get(href, ahead) {
 let quiet;
 function ahead() {
   clearTimeout(quiet);
+  if (/^\/(pyq|material)\/c\//.test(location.pathname) && !navigator.connection?.saveData && !document.getElementById('reader')) {
+    setTimeout(() => { for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: `/assets/${f}`, id: f === 'pdf.min.mjs' ? 'reader' : '' })); }, 600);
+  }
   if (!INDEX.test(location.pathname) || navigator.connection?.saveData) return;
   quiet = setTimeout(async () => {
     const mine = turn;
@@ -59,10 +62,9 @@ function semester(n) {
   return true;
 }
 
-/** the switch at the top stays in place and only slides, so its blob never covers the words */
+/** the switch at the top stays in place; the chosen side is coloured at once */
 function slide(to, here) {
-  document.querySelector('.modes')?.classList.toggle('right', to === 'pyq');
-  document.querySelectorAll('.modes a').forEach((a) => { a.classList.toggle('on', a.dataset.side === to); if (here && a.dataset.side === to) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('.modes a, .bb a[data-side]').forEach((a) => { a.classList.toggle('on', a.dataset.side === to); if (here && a.dataset.side === to) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
 // A page that arrives between pressing and releasing the button would take the click away: it waits until the button is up.
@@ -105,6 +107,7 @@ async function go(href, { push = true, y = null, page } = {}) {
     document.documentElement.classList.add('swapped');
     document.querySelector('main').replaceWith(document.adoptNode(main));
     document.querySelector('.top .nav').replaceWith(document.adoptNode(nav));
+    for (const part of ['.bar2 .secs', '.bb']) { const [old, next] = [document.querySelector(part), doc.querySelector(part)]; if (old && next) old.replaceWith(document.adoptNode(next)); }
     document.title = doc.title;
     if (sem && !semester(sem)) semester([...document.querySelectorAll('[data-sem]')].at(-1)?.dataset.sem);
     if (push) history.pushState({}, '', url.pathname + url.search);

@@ -7,6 +7,9 @@ export interface Caller {
   roles: string[];
   /** true when the token proves a second factor (needed for moderation routes) */
   mfa: boolean;
+  /** service tokens: which app, and what it may do */
+  clientId?: string;
+  scopes?: string[];
 }
 
 /** The only proof of a second factor. */
@@ -72,6 +75,8 @@ export function createVerifier(opts: { issuer: string; backchannelUrl?: string; 
           email: typeof payload.email === 'string' ? payload.email : undefined,
           roles,
           mfa: payload.acr === MFA_ACR,
+          ...(typeof payload.client_id === 'string' ? { clientId: payload.client_id } : {}),
+          ...(typeof payload.scope === 'string' ? { scopes: payload.scope.split(' ') } : {}),
         };
       } catch (err) {
         if (err instanceof HttpProblem) throw err;

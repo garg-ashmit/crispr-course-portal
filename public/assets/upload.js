@@ -118,7 +118,7 @@ class Popup {
       ['Clean language.', 'Files, names and quotes with vulgar words are refused.'],
       this.info.studentId && ['Your student ID goes with the file.', `Your student ID (${this.info.studentId}) is saved with your upload and written into the PDF’s metadata, even if you show a stage name. Anyone who downloads the file can read it there. This way you get the credit wherever the file ends up.`],
       ['You are responsible for what you upload.', 'A virus scan and a moderator check every file before it is published.'],
-      this.info.tokens && ['You earn a token', 'for every file a moderator approves.'],
+      this.info.tokens && ['You earn 3 tokens', 'for every file a moderator approves.'],
     ].filter(Boolean).map(([b, t]) => el('li', {}, el('b', {}, b), ` ${t}`)))));
   }
 
@@ -750,7 +750,7 @@ class Popup {
     const v = f.p3;
     const g = f.g ?? {};
     this.reading.hidden = !!f.g;
-    if (g.course && !v.touched.course) { v.course = g.course.value; v.title = g.title ?? ''; this.cf.paint(); }
+    if (g.course && !v.touched.course) { v.course = g.course.value; v.title = g.title ?? ''; v.isNew = !!g.isNew; this.cf.paint(); }
     if (g.year && !v.touched.year) v.year = g.year.value;
     if (g.exam && !v.touched.exam) v.exam = g.exam.value;
     if (v.year) this.yf.value = v.year; else this.yf.selectedIndex = -1;

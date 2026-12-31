@@ -146,7 +146,7 @@ export function draftRoutes(app: FastifyInstance, d: DraftDeps): void {
     const title = new Map(courses.map((c) => [c.code, c.title]));
     return { items: rows.map((r) => {
       const x = g[read.indexOf(r)];
-      return x ? { id: r.id, ...x, ...(x.course ? { title: title.get(x.course.value) } : {}) } : { id: r.id, pending: true };
+      return x ? { id: r.id, ...x, ...(x.course ? { title: title.get(x.course.value) ?? x.course.proposed ?? '', isNew: !title.has(x.course.value) } : {}) } : { id: r.id, pending: true };
     }) };
   }));
 

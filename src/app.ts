@@ -1,3 +1,4 @@
+import { exportRoute } from './people/export.js';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import { Counter, Histogram, Registry, collectDefaultMetrics } from 'prom-client';
@@ -25,6 +26,8 @@ export interface Deps {
   pool: Pool;
   readPool: Pool;
   verifier: Verifier;
+  /** tokens for "Download my data" have an audience of their own */
+  exportVerifier?: Verifier;
   store: ObjectStore;
   /** browser sign-in; without it the web pages are not registered (API-only tests) */
   oidc?: OidcClient;
@@ -126,6 +129,8 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
     reply.type(registry.contentType);
     return registry.metrics();
   });
+
+  if (deps.exportVerifier) exportRoute(app, { pool: readPool, verifier: deps.exportVerifier, baseUrl: config.web.baseUrl });
 
   // Authenticated routes live under /v1.
   await app.register(async (v1) => {

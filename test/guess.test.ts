@@ -56,3 +56,17 @@ it('knows a first page although the scan lost some of it, and leaves later pages
   expect(starts('5. The total marks of an exam are stored in a table. Find the time 10 students need.\n6. Explain')).toEqual({ starts: [1], maybe: [] });
   expect(starts('')).toEqual({ starts: [1], maybe: [2] });                                              // nothing could be read: ask
 });
+
+describe('a printed course code that is not in the list', () => {
+  const list = [{ code: 'CSL421', title: 'Artificial Intelligence', current: true }, { code: 'CSL207', title: 'Operating Systems', current: true }];
+  it('is proposed as its own course, not replaced by one with a similar name', () => {
+    const head = 'Sessional Exam - I\nINDIAN INSTITUTE OF INFORMATION TECHNOLOGY, NAGPUR\nCSL 455: Topics in Artificial Inteligence\nJan-May 2024';
+    expect(readCourse(head, list)).toEqual({ value: 'CSL455', trust: 'check', proposed: 'Topics in Artificial Inteligence' });
+  });
+  it('a misread digit with exactly the name of a known course still finds that course', () => {
+    expect(readCourse('CSL 267: Operating Systems\nMax Marks: 50', list)).toMatchObject({ value: 'CSL207' });
+  });
+  it('other codes on the page are not courses', () => {
+    expect(readCourse('Hall ABC 101\nMax Marks: 100\nArtificial Intelligence', list)).toMatchObject({ value: 'CSL421' });
+  });
+});

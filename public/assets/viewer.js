@@ -9,7 +9,9 @@ export async function start(box) {
   if (box.dataset.started) return;
   box.dataset.started = '1';
   const { kind, src, pages, title } = box.dataset;
-  const body = el('div', { class: 'vbody', tabIndex: 0, 'aria-label': title });
+  // the first page is on the screen at once, as a small picture, until the sharp one is drawn
+  const first = kind === 'pdf' ? box.querySelector('.first') : null;
+  const body = el('div', { class: 'vbody', tabIndex: 0, 'aria-label': title }, first);
   const now = el('span', { role: 'status' });
   let zoom = 1;
   let apply = () => undefined;
@@ -40,7 +42,9 @@ async function pdf({ body, where, src, count, width }) {
   const doc = await (await task).promise;
   const n = doc.numPages || count;
   const v = (await doc.getPage(1)).getViewport({ scale: 1 });
+  const small = body.querySelector('.first');
   const sheets = Array.from({ length: n }, (_, i) => el('div', { class: 'sheetp', 'data-n': i + 1 }));
+  if (small) { small.className = 'under'; sheets[0].append(small); }
   const go = el('input', { type: 'number', min: 1, max: n, value: 1, 'aria-label': 'Page', onchange: () => { const p = sheets[Math.min(n, Math.max(1, Number(go.value) || 1)) - 1]; body.scrollTo({ top: p.offsetTop - body.offsetTop - 10 }); } });
   where.replaceChildren('Page ', go, ` of ${n}`);
   body.replaceChildren(...sheets);

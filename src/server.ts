@@ -24,6 +24,7 @@ const registry = new Registry();
 const app = await buildApp({
   config, pool, readPool, registry,
   verifier: createVerifier({ issuer: config.oidcIssuer, backchannelUrl: config.oidcBackchannelUrl, audience: config.oidcAudience }),
+  exportVerifier: createVerifier({ issuer: config.oidcIssuer, backchannelUrl: config.oidcBackchannelUrl, audience: 'urn:crisper:export' }),
   store,
   oidc: createOidcClient({
     issuer: config.oidcIssuer, backchannelUrl: config.oidcBackchannelUrl, clientId: config.web.oidcClientId, clientSecret: process.env.OIDC_CLIENT_SECRET || undefined,
