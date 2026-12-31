@@ -570,7 +570,7 @@ describe.skipIf(!url)('thin slice (database)', () => {
       const ids = [await wait('CSL207', 'Long'), await wait('CSL303', 'Short'), await wait('CSL302', 'Mine', mod.sub)];
       await pool.query('UPDATE uploads.uploads SET read_at = NULL, pages = CASE WHEN id = $1 THEN 80 ELSE 2 END', [ids[0]]);
       const m = await signIn(mod); const st = await signIn(student);
-      const order = async () => [...(await app.inject({ url: '/moderate', cookies: m.cookies })).body.matchAll(/<li draggable="true" data-id="([^"]+)"/g)].map((x) => x[1]);
+      const order = async () => [...(await app.inject({ url: '/moderate', cookies: m.cookies })).body.matchAll(/<li class="ocr-doc[^"]*" data-id="([^"]+)" draggable="true"/g)].map((x) => x[1]);
       expect(await order()).toEqual([ids[1], ids[0]]);
       expect((await post(st, '/moderate/queue', { ids: ids.join() })).statusCode).toBe(403);
       expect((await post(m, '/moderate/queue', { ids: `${ids[0]},${ids[1]},${ids[2]}` })).statusCode).toBe(200);

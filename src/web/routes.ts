@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { Config } from '../config.js';
 import {
-  EXAM_TYPES, MATERIAL_TYPES, countDownload, createUpload, countWaiting, displayName, fileName, getUpload, isModerator,
+  UUID_RE, EXAM_TYPES, MATERIAL_TYPES, countDownload, createUpload, countWaiting, displayName, fileName, getUpload, isModerator,
   studentId, isTokenExempt, leaderboard, myUploads, prepareInline, publishType, safeName, validateMeta,
   type UploadRow, type User, type Window,
 } from '../content/service.js';
@@ -35,10 +35,16 @@ declare module 'fastify' {
   interface FastifyRequest {
     session?: Session;
     waiting: number;
+    /** shown inside the moderator portal */
+    portal?: boolean;
   }
 }
 
+/** The moderator portal shows the review pages under its own address: it asks with the access token of the moderator, from inside (never through the gate). */
+const PORTAL_PATHS = /^\/(moderate(?:[/?]|$)|items\/[0-9a-f-]{36}\/thumb(?:\?|$))/;
+
 export interface WebDeps {
+  verifier: { verify(header: string | undefined): Promise<{ sub: string; email?: string; roles: string[]; mfa: boolean }> };
   config: Config;
   pool: Pool;
   readPool: Pool;
@@ -83,6 +89,15 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
   await app.register(multipart, { limits: { fileSize: config.web.maxFormUploadBytes, files: 1, fields: 20, fieldSize: 4096 } });
 
   app.addHook('preHandler', async (req) => {
+    const word = req.headers['x-portal-csrf'];
+    if (req.headers.authorization && typeof word === 'string' && word.length >= 16 && req.headers['x-forwarded-for'] === undefined && PORTAL_PATHS.test(req.url)) {
+      const p = await deps.verifier.verify(req.headers.authorization);
+      if (!isModerator(p) || !p.mfa || !UUID_RE.test(p.sub)) throw new HttpProblem(403, 'forbidden', 'Moderators only');
+      req.portal = true;
+      req.session = { sub: p.sub, email: p.email ?? '', roles: p.roles, mfa: true, csrf: word } as Session;
+      req.caller = { sub: p.sub, email: p.email ?? '', roles: p.roles, mfa: true };
+      return;
+    }
     req.session = await loadSession(pool, req.cookies[SESSION_COOKIE], { oidc, recheckSeconds: config.web.recheckSeconds, onError: (err) => req.log.warn({ err }, 'the login server did not confirm a session') });
     if (req.session) req.caller = { sub: req.session.sub, email: req.session.email, roles: req.session.roles, mfa: req.session.mfa };
   });
@@ -97,7 +112,7 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
     const mode = (typeof extra === 'object' && extra.mode) || cookieMode;       // pages that belong to neither side show the last choice
     return reply.status(typeof extra === 'number' ? extra : 200).header('content-security-policy', CSP).header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'same-origin').header('cache-control', 'no-store')
-      .type('text/html; charset=utf-8').send(page({ title, mode, active, wide: typeof extra === 'object' && extra.wide, homeUrl: config.web.homeUrl, staffUrl: config.web.staffUrl, repoUrl: config.web.repoUrl, notice: config.notice, body, user: pageUser(req.session, req.waiting) }));
+      .type('text/html; charset=utf-8').send(page({ portal: req.portal === true, title, mode, active, wide: typeof extra === 'object' && extra.wide, homeUrl: config.web.homeUrl, staffUrl: config.web.staffUrl, repoUrl: config.web.repoUrl, notice: config.notice, body, user: pageUser(req.session, req.waiting) }));
   };
 
   // HTML error pages for the web routes (the /v1 API keeps problem+json).

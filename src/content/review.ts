@@ -181,15 +181,24 @@ export async function recut(deps: { config: Config; pool: Pool; store: ObjectSto
   return count;
 }
 
-export interface QueueItem { id: string; title: string; course: string; pages: number; who: string }
+export interface QueueItem { id: string; title: string; course: string; pages: number; who: string; thumb: boolean }
 /** Measured on 8 older cores: 39 scanned pages a minute with four running at once. Text pages take almost no time, so this is the upper end. */
 export const PAGES_PER_MINUTE = 39;
 /** Sent, but not read by the computer yet; same order as read_next() in the workers. */
 export async function readingQueue(pool: Pool, sub: string): Promise<QueueItem[]> {
   return (await pool.query<QueueItem>(
-    `SELECT id, title, course, coalesce(pages, 1) AS pages, coalesce(uploader_student_id, uploader_name, 'unknown') AS who FROM uploads.uploads
+    `SELECT id, title, course, coalesce(pages, 1) AS pages, coalesce(uploader_student_id, uploader_name, 'unknown') AS who, thumbnail_key IS NOT NULL AS thumb FROM uploads.uploads
       WHERE status = 'prepared' AND submitted_at IS NOT NULL AND read_at IS NULL AND user_id <> $1
       ORDER BY queue_pos NULLS LAST, (type = 'pyq') DESC, coalesce(pages, 1) - extract(epoch FROM now() - submitted_at) / 60, submitted_at LIMIT 200`, [sub])).rows;
+}
+/** Which of these files the computer reads at this moment: the workers keep the row locked as long as they read. */
+export async function readingNow(pool: Pool, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  return inTx(pool, async (c) => {
+    const free = new Set((await c.query<{ id: string }>(`SELECT id FROM uploads.uploads WHERE id = ANY ($1::uuid[]) FOR KEY SHARE SKIP LOCKED`, [ids])).rows.map((r) => r.id));
+    const still = (await c.query<{ id: string }>(`SELECT id FROM uploads.uploads WHERE id = ANY ($1::uuid[]) AND status = 'prepared' AND read_at IS NULL`, [ids])).rows;
+    return new Set(still.map((r) => r.id).filter((id) => !free.has(id)));
+  });
 }
 export async function orderQueue(deps: { config: Config; pool: Pool }, mod: User, ids: string[]): Promise<void> {
   assertModerator(mod, deps.config);

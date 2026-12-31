@@ -176,7 +176,7 @@ function initials(name: string): string {
   return name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 }
 
-export function page(opts: { title: string; user?: PageUser; mode?: 'pyq' | 'material'; wide?: boolean; active?: string; homeUrl: string; staffUrl?: string; repoUrl?: string; notice?: string; body: Raw }): string {
+export function page(opts: { portal?: boolean; title: string; user?: PageUser; mode?: 'pyq' | 'material'; wide?: boolean; active?: string; homeUrl: string; staffUrl?: string; repoUrl?: string; notice?: string; body: Raw }): string {
   const u = opts.user;
   const role = u ? (u.roles.find((r) => r !== 'student') ?? u.roles[0] ?? 'member') : '';
   const side = (m: 'pyq' | 'material', name: string) => html`<a href="/${m}" data-side="${m}" class="${opts.mode === m ? 'on' : ''}" ${opts.active === m ? raw('aria-current="page"') : ''}>${name}</a>`;
@@ -188,6 +188,8 @@ export function page(opts: { title: string; user?: PageUser; mode?: 'pyq' | 'mat
   const low = (href: string, name: string, key: string, d: string) => html`<a href="${href}" class="${opts.active === key ? 'on' : ''}" ${key === 'pyq' || key === 'material' ? raw(`data-side="${key}"`) : ''} ${now(key)}>${icon(d)}${name}</a>`;
   // Review pages belong to the moderator portal: they carry its name and none of the Library's menus.
   const staff = opts.active === 'moderate';
+  // Inside the moderator portal: only our content. The portal puts its own bar and footer in the two places.
+  if (opts.portal) return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${esc(opts.title)} · Moderator portal</title><link rel="icon" href="/assets/logo-on-light.png"><style>${CSS}</style><!--portal:head--></head><body class="in"><!--portal:top--><main id="main" tabindex="-1" style="outline:0"${opts.wide ? ' class="wide"' : ''}><!--portal:tabs-->${opts.body.s}</main><!--portal:bottom--></body></html>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(opts.title)} · ${staff ? 'Moderator portal' : 'Library'}</title><link rel="icon" href="/assets/logo-on-light.png"><style>${CSS}</style><script src="${asset('app.js')}" id="app" defer></script><script src="${asset('upload.js')}" type="module"></script><script src="${asset('material.js')}" type="module"></script></head><body><div class="shell">${opts.notice ? `<p class="band" role="note">${esc(opts.notice)}</p>` : ''}
 <header class="top">${html`<div class="bar1"><div>

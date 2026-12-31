@@ -4,12 +4,16 @@ import { hasBlocked } from '/assets/language.js';
 import { fits } from '/assets/line.js';
 import { Pages, el, openPdf } from '/assets/pages.js';
 
-const { csrf, code } = document.getElementById('mod').dataset;
+const { csrf, code, until } = document.getElementById('mod').dataset;
+/** Inside the portal the sign-in is renewed every few minutes. That needs one look at Crispr One: done between two files, and the pop-up opens again where it was. */
+const over = () => Number(until) > 0 && Date.now() > Number(until) - 75_000;
+const renew = (id) => { const u = new URL(location.href); if (id) u.searchParams.set('open', id); else u.searchParams.delete('open'); location.replace(u); };
 const ask = document.querySelector('.ask');
 
 async function send(url, fields = {}) {
   const r = await fetch(url, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams({ csrf, ...fields }) });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && Number(until) > 0) throw new Error('Your sign-in had to be renewed. Reload the page and do it once more.');
   if (!r.ok) throw Object.assign(new Error([j.title, j.detail].filter(Boolean).join('. ') || 'The server did not answer. Please try again.'), { code: j.code });
   return j;
 }
@@ -170,6 +174,7 @@ class Deck {
     if (!this.ids.length) { this.close(); return; }
     this.at = Math.max(0, Math.min(this.at, this.ids.length - 1));
     const id = this.ids[this.at];
+    if (over()) { renew(id); return; }
     this.panel?.close();
     this.panel = undefined;
     this.head.textContent = `${this.at + 1} of ${this.ids.length}`;
@@ -233,6 +238,8 @@ files.forEach((a, i) => a.addEventListener('click', (e) => {
   e.preventDefault();
   new Deck(files.map((x) => x.dataset.open), i);
 }));
+const again = new URL(location.href).searchParams.get('open'), place = files.findIndex((x) => x.dataset.open === again);
+if (again) { const u = new URL(location.href); u.searchParams.delete('open'); history.replaceState(null, '', u); if (place >= 0) new Deck(files.map((x) => x.dataset.open), place); }
 
 // ------------------------------------------------------------------ the strip, for a moderator
 async function fixCuts(id, changed) {
@@ -277,28 +284,52 @@ document.querySelectorAll('[data-link]').forEach((li) => {
   yes.addEventListener('click', () => go('1'));
   li.querySelector('[data-no]').addEventListener('click', () => go(''));
 });
-const queue = document.querySelector('[data-queue]');
-if (queue) {
-  const save = async () => { await send('/moderate/queue', { ids: [...queue.children].map((x) => x.dataset.id).join() }).catch((e) => alert(e.message)); location.reload(); };
-  let moving;
-  queue.addEventListener('dragstart', (e) => { moving = e.target.closest('li'); moving?.classList.add('drag'); });
-  queue.addEventListener('dragover', (e) => {
-    const over = e.target.closest('li');
+
+// ------------------------------------------------------------------ the OCR queue at the bottom of the screen
+const ocr = document.querySelector('.ocr');
+if (ocr) {
+  const root = document.documentElement, remember = (v) => { try { if (v === undefined) return localStorage.ocr === 'closed'; localStorage.ocr = v ? 'closed' : 'open'; } catch { /* private window */ } return v; };
+  const list = () => ocr.querySelector('.ocr-list');
+  const fold = (shut) => { ocr.classList.toggle('shut', shut); ocr.querySelector('.ocr-fold')?.setAttribute('aria-expanded', String(!shut)); root.style.setProperty('--ocr', `${ocr.offsetHeight}px`); };
+  let moving, stopped = false;
+  const load = async () => {
+    const r = await fetch('/moderate/strip').catch(() => null);
+    if (r?.status === 401) { stopped = true; return; }                       // the sign-in is over: the next real click renews it
+    if (!r?.ok || moving || ocr.matches(':hover, :focus-within') && !ocr.dataset.force) return;
+    delete ocr.dataset.force;
+    const at = list()?.scrollLeft ?? 0;
+    ocr.innerHTML = await r.text(); if (list()) list().scrollLeft = at;
+    fold(ocr.classList.contains('shut'));
+  };
+  const save = async () => { try { await send('/moderate/queue', { ids: [...list().children].filter((x) => !x.classList.contains('now')).map((x) => x.dataset.id).join() }); } catch (e) { alert(e.message); } ocr.dataset.force = '1'; await load(); };
+  ocr.addEventListener('dragstart', (e) => { moving = e.target.closest('.ocr-doc[draggable]'); if (moving) { e.dataTransfer.effectAllowed = 'move'; requestAnimationFrame(() => moving?.classList.add('drag')); } });
+  ocr.addEventListener('dragover', (e) => {
     if (!moving) return;
     e.preventDefault();
-    if (!over || over === moving) return;
-    const r = over.getBoundingClientRect();
-    over[e.clientY > r.top + r.height / 2 ? 'after' : 'before'](moving);
+    const box = list().getBoundingClientRect(), over = e.target.closest('.ocr-doc');
+    if (e.clientX > box.right - 60) list().scrollLeft += 14; else if (e.clientX < box.left + 60) list().scrollLeft -= 14;
+    if (!over || over === moving || over.classList.contains('now')) return;
+    const r = over.getBoundingClientRect(); over[e.clientX > r.left + r.width / 2 ? 'after' : 'before'](moving);
   });
-  queue.addEventListener('drop', (e) => { if (moving) { e.preventDefault(); moving.classList.remove('drag'); moving = undefined; save(); } });
-  queue.addEventListener('click', async (e) => {
-    const li = e.target.closest('li');
-    if (e.target.closest('[data-front]')) { queue.prepend(li); save(); }
-    if (e.target.closest('[data-remove]')) {
-      const reason = await confirmIt({ head: 'Remove from the queue?', text: `${li.querySelector('b').textContent} is rejected without being read. You can undo this for a day.`, yes: 'Remove', reject: true });
-      if (reason) try { await post(li.dataset.id, 'reject', { reason }); location.reload(); } catch (x) { alert(x.message); }
+  ocr.addEventListener('dragend', () => { const m = moving; moving = undefined; if (m) { m.classList.remove('drag'); save(); } });
+  ocr.addEventListener('drop', (e) => e.preventDefault());
+  ocr.addEventListener('click', async (e) => {
+    if (e.target.closest('.ocr-fold')) { fold(remember(!ocr.classList.contains('shut'))); return; }
+    const b = e.target.closest('[data-move]'), li = e.target.closest('.ocr-doc');
+    if (!b) { li?.focus(); return; }
+    const first = [...list().children].find((x) => !x.classList.contains('now') && x !== li);
+    if (b.dataset.move === 'first') { first?.before(li); save(); }
+    if (b.dataset.move === 'left' && li.previousElementSibling && !li.previousElementSibling.classList.contains('now')) { li.previousElementSibling.before(li); save(); }
+    if (b.dataset.move === 'right' && li.nextElementSibling) { li.nextElementSibling.after(li); save(); }
+    if (b.dataset.move === 'out') {
+      const reason = await confirmIt({ head: 'Throw this file out of the queue?', text: `${li.querySelector('b').textContent} is rejected without being read, and the others move up. You can undo this for a day.`, yes: 'Throw out', reject: true });
+      if (reason) try { await post(li.dataset.id, 'reject', { reason }); ocr.dataset.force = '1'; await load(); if (!code && !desk) location.reload(); } catch (x) { alert(x.message); }
     }
   });
+  ocr.addEventListener('wheel', (e) => { const l = list(); if (l && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && l.scrollWidth > l.clientWidth) { l.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  fold(remember() ?? false);
+  addEventListener('resize', () => fold(ocr.classList.contains('shut')));
+  setInterval(() => { if (!document.hidden && !stopped) load(); }, 6000);
 }
 
 // "Scroll all files together": by share of the length, so files with a different number of pages stay in step

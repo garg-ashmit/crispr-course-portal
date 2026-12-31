@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { findCourses } from '../src/catalogue/service.js';
+import { readingNow } from '../src/content/review.js';
 import { FakeStore, makeAuth, testConfig } from './helpers.js';
 
 const url = process.env.TEST_DATABASE_URL, MFA = 'urn:crisper:mfa', A = '/v1/moderation/library';
@@ -45,6 +46,20 @@ describe.skipIf(!url)('the Library in the moderator portal (database)', () => {
     const after = (await call('GET', '')).body; expect(after.reading.length).toBe(1); expect(after.undo[0]).toMatchObject({ id: a, reason: 'Not study material' });
     expect((await call('POST', `/queue/${a}/undo`)).status).toBe(200); expect((await call('GET', '')).body.reading.length).toBe(2);
     expect((await call('POST', '/queue', { ids: ['x'] })).status).toBe(400);
+  });
+
+  it('gives its review pages to the portal, only from inside and only to moderators with a second factor', async () => {
+    const id = await paper({ read_at: null, title: 'Long one', pages: 90 }), web = await buildApp({ config: testConfig, pool, readPool: pool, verifier: auth.verifier, store: new FakeStore(), oidc: {} as never });
+    const ask = async (url: string, o: { t?: string; h?: Record<string, string>; body?: string } = {}) => web.inject({ url, method: o.body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${o.t ?? await token()}`, 'x-portal-csrf': 'c'.repeat(43), ...(o.body === undefined ? {} : { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }), ...o.h }, ...(o.body === undefined ? {} : { payload: o.body }) });
+    const page = await ask('/moderate'); expect(page.statusCode).toBe(200); for (const x of ['<!--portal:top-->', 'OCR queue', 'Long one', '90 pages, large', `data-csrf="${'c'.repeat(43)}"`]) expect(page.body).toContain(x); expect(page.body).not.toContain('<footer>');
+    for (const o of [{ t: await token(student, ['student']) }, { t: await token(mod, ['moderator'], {}) }]) expect((await ask('/moderate', o)).statusCode).toBe(403);
+    expect((await ask('/moderate', { h: { 'x-forwarded-for': '10.1.1.1' } })).statusCode).toBe(302); expect((await ask('/my')).statusCode).toBe(302);          // through the gate, or another page: the normal sign-in
+    expect((await ask(`/moderate/${id}/reject`, { body: 'csrf=wrong&reason=Too+large' })).statusCode).toBe(403); expect((await ask(`/moderate/${id}/reject`, { body: `csrf=${'c'.repeat(43)}&reason=Too+large` })).statusCode).toBe(200);
+    expect((await ask('/moderate/strip')).body).toContain('empty, every file has been read'); await web.close();
+  });
+  it('the OCR queue shows which file is being read: the one a worker holds', async () => {
+    const a = await paper({ read_at: null, title: 'First' }), b = await paper({ read_at: null, title: 'Second' }); expect(await readingNow(pool, [a, b])).toEqual(new Set());
+    const c = await pool.connect(); try { await c.query('BEGIN'); await c.query('SELECT 1 FROM uploads.uploads WHERE id = $1 FOR UPDATE', [b]); expect(await readingNow(pool, [a, b])).toEqual(new Set([b])); await c.query('ROLLBACK'); } finally { c.release(); } expect(await readingNow(pool, [a, b])).toEqual(new Set());
   });
 
   it('adds, changes, renames and retires a course; files follow; everything is in the log', async () => {

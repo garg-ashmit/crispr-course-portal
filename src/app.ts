@@ -149,7 +149,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   if (deps.oidc) {
     const oidc = deps.oidc;
     await app.register(async (web) => webRoutes(web, {
-      config, pool, readPool, store, oidc, assetsDir: deps.assetsDir ?? new URL('../public/assets', import.meta.url).pathname,
+      verifier, config, pool, readPool, store, oidc, assetsDir: deps.assetsDir ?? new URL('../public/assets', import.meta.url).pathname,
     }));
   }
 

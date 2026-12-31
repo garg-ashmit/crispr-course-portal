@@ -6,7 +6,7 @@ import {
   MATERIAL_TYPES, UPLOAD_EXAMS, UUID_RE, approve, assertModerator, editFooter, fileName, getUpload, paperAt, publishKey, publishType, reject, waitingCourses, type UploadRow,
 } from '../content/service.js';
 import { findStarts } from '../content/guess.js';
-import { PAGES_PER_MINUTE, cutsOf, editDetails, editMaterial, orderQueue, pagesToSee, readingQueue, recut, undo, undoable, waitingIn, warnings } from '../content/review.js';
+import { PAGES_PER_MINUTE, cutsOf, editDetails, editMaterial, orderQueue, pagesToSee, readingNow, readingQueue, recut, undo, undoable, waitingIn, warnings } from '../content/review.js';
 import { originalGone } from '../people/erase.js';
 import { HttpProblem } from '../problem.js';
 import type { ObjectStore } from '../storage/object-store.js';
@@ -60,29 +60,42 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
 
   app.get('/moderate', staff(async (req, reply, s) => {
     const [list, queue, back, links] = await Promise.all([waitingCourses(pool, s.sub), readingQueue(pool, s.sub), undoable(pool, s.sub), waitingLinks(pool, s.sub)]);
-    let before = 0;
-    const minutes = (pages: number) => { before += pages; return `about ${Math.max(1, Math.ceil(before / PAGES_PER_MINUTE))} min`; };
     const total = list.reduce((a, c) => a + c.waiting, 0);
     return d.send(reply, req, 'Manage requests', 'moderate', html`
-      <div class="hero"><h1>Manage requests</h1><p class="lead">${total ? `${total} file${total === 1 ? '' : 's'} waiting for a decision. The busiest subjects come first.` : queue.length ? 'Nothing to decide right now. The computer is still reading new files.' : links.length ? 'No files are waiting, only links.' : 'Everything is decided. Nothing is waiting.'}</p></div>
+      <div class="hero"><h1>Manage requests</h1><p class="lead">${total ? `${total} file${total === 1 ? '' : 's'} waiting for a decision. The busiest subjects come first.` : queue.length ? 'Nothing to decide right now. The computer is still reading new files, see the queue below.' : links.length ? 'No files are waiting, only links.' : 'Everything is decided. Nothing is waiting.'}</p></div>
       ${list.length ? html`<div class="courses">${list.map((c) => html`<a class="course" href="/moderate/c/${c.code}"><b>${c.code}<span class="badge">${c.waiting}</span></b><span>${c.title || 'Not in the official course list'}</span>
         <small>${c.papers ? `${c.papers} PYQ${c.papers === 1 ? '' : 's'}` : ''}${c.papers && c.waiting > c.papers ? ', ' : ''}${c.waiting > c.papers ? `${c.waiting - c.papers} material` : ''} · oldest ${fmtDate(c.oldest)}</small></a>`)}</div>` : ''}
       ${links.length ? html`<section class="fold"><b>Suggested links (${links.length})</b><ul class="queue">${links.map((l) => html`<li data-link="${l.id}"><b>${l.title}</b><span>${l.course}${l.module ? `, module ${l.module}` : ''}</span><span>${l.who}</span>
           <a href="${l.url}" target="_blank" rel="noopener noreferrer">${new URL(l.url).hostname}</a><label class="check"><input type="checkbox"> I opened it. It is free to use and fits.</label>
           <button type="button" class="btn sm" data-yes disabled>Publish</button><button type="button" class="btn ghost sm" data-no>Reject</button></li>`)}</ul></section>` : ''}
-      ${queue.length ? html`<details class="fold" ${queue.length >= 5 ? raw('open') : ''}><summary>The computer is reading ${queue.length} file${queue.length === 1 ? '' : 's'}, ${queue.reduce((a, x) => a + x.pages, 0)} pages</summary>
-        <p class="muted" style="margin:0">A file appears above once it is read. Question papers come first, then short files. Drag to change the order.</p>
-        <ol class="queue" data-queue>${queue.map((x) => html`<li draggable="true" data-id="${x.id}"><b>${x.title}</b><span>${x.who}</span><span>${x.pages} page${x.pages === 1 ? '' : 's'}, ${minutes(x.pages)}</span>
-          <button type="button" class="btn ghost sm" data-front>To the front</button><button type="button" class="btn ghost sm" data-remove>Remove</button></li>`)}</ol></details>` : ''}
       ${back.length ? html`<details class="fold"><summary>Marked yellow or red in the last day (${back.length})</summary>
         <ul class="queue">${back.map((u) => html`<li data-id="${u.id}"><b>${u.title}</b><span>${u.uploader_student_id ?? u.uploader_name ?? ''}</span><span>${u.effort ? '★ Good effort' : '✕ Rejected'}: ${u.rejection_reason}</span><button type="button" class="btn ghost sm" data-undo>Undo</button></li>`)}</ul></details>` : ''}
       <p class="muted" style="margin:0">Your own uploads are decided by another moderator and do not appear here.</p>
-      ${tools(s, '')}`, {});
+      ${await tools(s, '')}`, {});
   }));
 
+  /**
+   * What the computer reads (OCR) now and next, at the bottom of every review page: number of pages and the time until it is ready. Pointing at a file opens it with
+   * its menu; dragging changes the order; one big file can be thrown out before it holds up all the others.
+   */
+  const strip = async (s: Session): Promise<Raw> => {
+    const list = await readingQueue(pool, s.sub), busy = await readingNow(pool, list.map((x) => x.id));
+    const rows = [...list.filter((x) => busy.has(x.id)), ...list.filter((x) => !busy.has(x.id))], pages = rows.reduce((a, x) => a + x.pages, 0);
+    let before = 0;
+    const min = (n: number) => `${n} min`;
+    return html`<div class="ocr-head"><button type="button" class="ocr-fold" aria-expanded="true" aria-controls="ocr-list"><b>OCR queue</b><span>${rows.length ? `${rows.length} file${rows.length === 1 ? '' : 's'}, ${pages} page${pages === 1 ? '' : 's'}, about ${min(Math.max(1, Math.ceil(pages / PAGES_PER_MINUTE)))}` : 'empty, every file has been read'}</span></button></div>
+      ${rows.length ? html`<ol id="ocr-list" class="ocr-list">${rows.map((x, i) => {
+        before += x.pages; const own = Math.max(1, Math.ceil(x.pages / PAGES_PER_MINUTE)), now = busy.has(x.id), big = x.pages >= 60;
+        return html`<li class="ocr-doc ${now ? 'now' : ''} ${big ? 'big' : ''}" data-id="${x.id}" ${now ? '' : raw('draggable="true"')} tabindex="0" aria-label="${i + 1}. ${x.title}, ${x.pages} pages${now ? ', being read' : ''}">
+          <span class="ocr-pic">${x.thumb ? html`<img src="/moderate/${x.id}/thumb" alt="" loading="lazy" decoding="async" draggable="false">` : html`<i>PDF</i>`}</span>
+          <span class="ocr-t"><b>${x.title}</b><span>${x.pages} page${x.pages === 1 ? '' : 's'}${big ? ', large' : ''}</span><span>${now ? 'Reading now' : `Ready in ${min(Math.max(1, Math.ceil(before / PAGES_PER_MINUTE)))}`}</span></span>
+          <span class="ocr-more"><span>${x.course}, sent by ${x.who}. Takes ${min(own)}.</span>${now ? html`<span>It is being read at the moment.</span>` : html`<span class="ocr-acts"><button type="button" data-move="first" ${i === (busy.size ? busy.size : 0) ? raw('disabled') : ''}>Read next</button><button type="button" data-move="left" aria-label="One place earlier">◀</button><button type="button" data-move="right" aria-label="One place later">▶</button><button type="button" class="away" data-move="out">Throw out</button></span>`}</span></li>`; })}</ol>` : ''}`;
+  };
+  app.get('/moderate/strip', staff(async (_req, reply, s) => reply.header('cache-control', 'no-store').type('text/html; charset=utf-8').send((await strip(s)).s)));
+
   /** the reason box and the scripts every moderation page shares */
-  const tools = (s: Session, code: string) => html`<link rel="stylesheet" href="${asset('moderate.css')}"><script src="${asset('moderate.js')}" type="module"></script>
-    <div id="mod" data-csrf="${s.csrf}" data-code="${code}" hidden></div>
+  const tools = async (s: Session, code: string) => html`<aside class="ocr" aria-label="OCR queue">${await strip(s)}</aside><link rel="stylesheet" href="${asset('moderate.css')}"><script src="${asset('moderate.js')}" type="module"></script>
+    <div id="mod" data-csrf="${s.csrf}" data-until="<!--portal:until-->" data-code="${code}" hidden></div>
     <dialog class="ask" aria-labelledby="ask-t"><form method="dialog"><h2 id="ask-t"></h2><p></p>
       <div class="why" hidden><div class="tabs">${['Too blurry to read', 'Pages are missing', 'Already in the library', 'Not study material'].map((t) => html`<button type="button" class="chip">${t}</button>`)}</div>
         <label>Reason (the uploader sees it)<textarea rows="3" maxlength="500"></textarea></label></div>
@@ -114,7 +127,7 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
           ${rows[0]!.type === 'pyq' ? html`<h2>${kind(rows[0]!)} ${academicYear(rows[0]!.year)} ${best ? html`<span class="pill">✓ Published</span>` : html`<span class="pill warn">${rows.length > 1 ? `Pick the best of ${rows.length}` : 'Not published yet'}</span>`}</h2>` : html`<h2>${FOLDERS.find((f) => f.type === rows[0]!.type)?.title ?? 'Other'}</h2>`}
           <div class="files">${best ? html`<div class="file best"><a class="file" href="/items/${best.id}" target="_blank" rel="noopener">${sheet(best, `/items/${best.id}/thumb`)}<span class="cap"><b>✓ In the library</b><small>${best.uploader_student_id ?? best.uploader_name ?? ''}${best.readability !== null ? ` · readable ${best.readability}%` : ''}</small></span></a></div>` : ''}
             ${rows.map(card)}</div></section>`)}
-      </form>${tools(s, code)}`, {});
+      </form>${await tools(s, code)}`, {});
   }));
 
   /** One file with everything a moderator needs. Used by the pop-up and by the page that compares up to four. */
@@ -172,7 +185,7 @@ export function moderationRoutes(app: FastifyInstance, d: ModerationDeps): void 
     return d.send(reply, req, rows.length === 1 ? rows[0]!.title : `Comparing ${rows.length} files`, 'moderate', html`
       <div class="folderhead"><a class="btn ghost sm" href="/moderate/c/${code}">Back to ${code}</a>
         ${rows.length > 1 ? html`<label class="sync"><input type="checkbox" id="sync"> Scroll all files together</label>` : html`<span class="muted">${rest.length ? `${rest.length} more waiting in ${code}` : `The last one in ${code}`}</span>`}</div>
-      <div class="desk n${rows.length}" data-next="${rest[0] ?? ''}">${await Promise.all(rows.map((u) => panel(u, s)))}</div>${tools(s, code)}`, { wide: true });
+      <div class="desk n${rows.length}" data-next="${rest[0] ?? ''}">${await Promise.all(rows.map((u) => panel(u, s)))}</div>${await tools(s, code)}`, { wide: true });
   }));
 
   app.get('/moderate/:id/thumb', staff(async (req, reply) => {
