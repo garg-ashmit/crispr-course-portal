@@ -23,7 +23,6 @@ import { docsPage } from './docs.js';
 import { moderationRoutes } from './moderation.js';
 import { academicYear } from '../catalogue/service.js';
 import type { ObjectStore } from '../storage/object-store.js';
-import { createUnread, type Unread } from './unread.js';
 import {
   cookieName, createSession, deleteSession, loadSession, safeReturn, type OidcClient, type Session,
 } from './auth.js';
@@ -46,7 +45,6 @@ export interface WebDeps {
   store: ObjectStore;
   oidc: OidcClient;
   assetsDir: string;
-  unread?: Unread;
 }
 
 const JS = 'text/javascript; charset=utf-8';
@@ -89,20 +87,17 @@ export async function webRoutes(app: FastifyInstance, deps: WebDeps): Promise<vo
     if (req.session) req.caller = { sub: req.session.sub, email: req.session.email, roles: req.session.roles, mfa: req.session.mfa };
   });
 
-  const unread = deps.unread ?? createUnread(config.oidcBackchannelUrl ?? config.oidcIssuer);
-  const inbox = new URL('/inbox', config.oidcIssuer).toString();
-  const pageUser = (s: Session | undefined, waiting: number, n: number | undefined): PageUser | undefined => s && {
-    name: displayName(s), roles: s.roles, csrf: s.csrf, moderator: isModerator(s), exempt: isTokenExempt(s.roles, config.ledger.exemptRoles), waiting, inbox, unread: n,
+  const pageUser = (s: Session | undefined, waiting: number): PageUser | undefined => s && {
+    name: displayName(s), roles: s.roles, csrf: s.csrf, moderator: isModerator(s), exempt: isTokenExempt(s.roles, config.ledger.exemptRoles), waiting,
   };
   app.decorateRequest('waiting', 0);
   app.addHook('preHandler', async (req) => { if (req.session && isModerator(req.session)) req.waiting = await countWaiting(readPool, req.session.sub); });
   const send = async (reply: FastifyReply, req: FastifyRequest, title: string, active: string, body: Raw, extra: number | { mode?: 'pyq' | 'material'; wide?: boolean } = 200) => {
     const cookieMode = req.cookies?.[MODE_COOKIE] === 'material' ? 'material' as const : 'pyq' as const;
     const mode = (typeof extra === 'object' && extra.mode) || cookieMode;       // pages that belong to neither side show the last choice
-    const n = req.session?.accessToken ? await unread(req.session.sub, req.session.accessToken) : undefined;
     return reply.status(typeof extra === 'number' ? extra : 200).header('content-security-policy', CSP).header('x-content-type-options', 'nosniff')
       .header('referrer-policy', 'same-origin').header('cache-control', 'no-store')
-      .type('text/html; charset=utf-8').send(page({ title, mode, active, wide: typeof extra === 'object' && extra.wide, homeUrl: config.web.homeUrl, staffUrl: config.web.staffUrl, repoUrl: config.web.repoUrl, notice: config.notice, body, user: pageUser(req.session, req.waiting, n) }));
+      .type('text/html; charset=utf-8').send(page({ title, mode, active, wide: typeof extra === 'object' && extra.wide, homeUrl: config.web.homeUrl, staffUrl: config.web.staffUrl, repoUrl: config.web.repoUrl, notice: config.notice, body, user: pageUser(req.session, req.waiting) }));
   };
 
   // HTML error pages for the web routes (the /v1 API keeps problem+json).

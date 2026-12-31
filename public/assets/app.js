@@ -64,7 +64,9 @@ function semester(n) {
 
 /** the switch at the top stays in place; the chosen side is coloured at once */
 function slide(to, here) {
-  document.querySelectorAll('.modes a, .bb a[data-side]').forEach((a) => { a.classList.toggle('on', a.dataset.side === to); if (here && a.dataset.side === to) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  // the bar at the bottom of a phone shows one place only: a side, or another page such as the calculator
+  if (here) document.querySelectorAll('.bb a').forEach((a) => { const on = a.dataset.side === to; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('.modes a').forEach((a) => { a.classList.toggle('on', a.dataset.side === to); if (here && a.dataset.side === to) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
 // A page that arrives between pressing and releasing the button would take the click away: it waits until the button is up.
@@ -131,7 +133,15 @@ function setCookies(url) {
   for (const k of ready.keys()) if (INDEX.test(new URL(k).pathname) && !new URL(k).search) ready.delete(k);      // these depend on the choice
 }
 
-const linkOf = (e) => { const a = e.target.closest?.('a[href]'); return a && !a.target && !a.hasAttribute('download') && soft(new URL(a.href)) ? a : null; };
+/** The phone menu. Without a script the address #menu opens it; here it never touches the address, so going back and changing pages stay as they are. */
+const menu = (open) => { document.documentElement.classList.toggle('menu-open', open); if (open) document.querySelector('.drawer .close')?.focus(); else if (location.hash === '#menu') history.replaceState(history.state, '', location.pathname + location.search); };
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href]');
+  if (a?.getAttribute('href') === '#menu') { e.preventDefault(); menu(true); } else if (a?.closest('.drawer')) { if (a.getAttribute('href') === '#') e.preventDefault(); menu(false); }
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu(false); });
+
+const linkOf = (e) => { const a = e.target.closest?.('a[href]'); return a && !a.target && !a.getAttribute('href').startsWith('#') && !a.hasAttribute('download') && soft(new URL(a.href)) ? a : null; };
 document.addEventListener('click', (e) => {
   document.querySelectorAll('.menu[open]').forEach((m) => { if (!m.contains(e.target) || e.target.closest('.drop a')) m.open = false; });
   const a = linkOf(e);
@@ -140,7 +150,7 @@ document.addEventListener('click', (e) => {
   remember();
   // the other side of the site opens where you left it
   const to = a.dataset.side;
-  if (to && to !== side()) { slide(to, false); go(otherSide(to), { y: Number(store.getItem(`y:${to}`)) || 0 }); return; }
+  if (to && to !== side()) { slide(to, true); go(otherSide(to), { y: Number(store.getItem(`y:${to}`)) || 0 }); return; }
   // show at once what was chosen, the courses follow
   if (a.matches('main .tabs a')) a.parentElement.querySelectorAll('a').forEach((x) => x.classList.toggle('on', x === a));
   go(a.href);

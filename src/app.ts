@@ -12,7 +12,6 @@ import { summaryRoute } from './moderation/summary.js';
 import { uploadRoutes } from './uploads/routes.js';
 import { Gauge } from 'prom-client';
 import type { OidcClient } from './web/auth.js';
-import type { Unread } from './web/unread.js';
 import { webRoutes } from './web/routes.js';
 
 declare module 'fastify' {
@@ -32,7 +31,6 @@ export interface Deps {
   /** browser sign-in; without it the web pages are not registered (API-only tests) */
   oidc?: OidcClient;
   /** the number at the bell; asks Crispr One unless a test says otherwise */
-  unread?: Unread;
   /** the process adds its own metrics here */
   registry?: Registry;
   assetsDir?: string;
@@ -149,7 +147,7 @@ export async function buildApp(deps: Deps): Promise<FastifyInstance> {
   if (deps.oidc) {
     const oidc = deps.oidc;
     await app.register(async (web) => webRoutes(web, {
-      config, pool, readPool, store, oidc, unread: deps.unread, assetsDir: deps.assetsDir ?? new URL('../public/assets', import.meta.url).pathname,
+      config, pool, readPool, store, oidc, assetsDir: deps.assetsDir ?? new URL('../public/assets', import.meta.url).pathname,
     }));
   }
 

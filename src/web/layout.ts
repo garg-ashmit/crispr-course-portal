@@ -34,9 +34,6 @@ export interface PageUser {
   exempt: boolean;
   /** moderators: uploads waiting for a decision */
   waiting: number;
-  /** Crispr One's inbox, and how many unread notices are in it (undefined: not known) */
-  inbox: string;
-  unread?: number;
 }
 
 const CSS = `
@@ -62,7 +59,6 @@ a{color:#137A69}a:hover{color:#0F5F52}
 .modes a{display:flex;align-items:center;justify-content:center;min-height:34px;padding:0 18px;border-radius:999px;font-size:13px;font-weight:700;color:#5B6363;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
 .modes a:hover{color:#2B2B2B}.modes a.on{background:#1FAE98;color:#0D1B1D}
 .badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#D8362A;color:#FFFFFF;font-size:12px;font-weight:700}
-.bell{position:relative;flex:none;display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin:0 -8px;border-radius:999px;color:#4A4A4A;transition:background .15s}.bell:hover{background:#ECF2F1;color:#2B2B2B}.bell b{position:absolute;top:-4px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#D9604C;color:#FFFFFF;font-size:11px;font-weight:700;line-height:18px;text-align:center}
 .menu{position:relative}.menu summary{list-style:none;cursor:pointer;border-radius:999px}.menu summary::-webkit-details-marker{display:none}
 .menu .drop{position:absolute;right:0;top:calc(100% + 10px);z-index:20;min-width:232px;animation:menuIn .16s ease-out;background:#FFFFFF;border:1px solid #E3E6E6;border-radius:12px;box-shadow:0 12px 32px rgba(13,27,29,.14);padding:8px;display:flex;flex-direction:column}
 .menu .drop a,.menu .drop button{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:8px;border:0;background:none;font:600 14px 'Montserrat',Helvetica,Arial,sans-serif;color:#4A4A4A;text-decoration:none;text-align:left;width:100%;cursor:pointer}
@@ -155,7 +151,7 @@ main.wide{max-width:none;padding-top:20px;padding-bottom:20px;gap:16px}
 @media (max-width:720px){.bar1>div{padding:0 12px 0 16px;gap:8px}.mbtn{display:flex;width:44px;height:44px;margin-left:-8px;align-items:center;justify-content:center;color:#4A4A4A;flex:none}.nav>a.link,.nav .ups{display:none}.bar2{display:none}
 .bb{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;height:60px;background:#FFFFFF;border-top:1px solid #E3E6E6;padding-bottom:env(safe-area-inset-bottom)}.bb a{flex:1;min-width:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:#5B6363;text-decoration:none}.bb a.on{color:#0A4339;box-shadow:inset 0 3px 0 #1FAE98}.bb .plus span{display:flex;align-items:center;justify-content:center;width:40px;height:28px;border-radius:999px;background:#1FAE98;color:#0D1B1D}
 footer{padding-bottom:calc(60px + env(safe-area-inset-bottom))}.twin{bottom:76px!important}
-.drawer:target{display:block;position:fixed;inset:0;z-index:50}.drawer .ov{position:absolute;inset:0;background:rgba(13,27,29,.45)}.drawer .sheetm{position:absolute;top:0;bottom:0;left:0;width:min(84vw,320px);background:#FFFFFF;overflow-y:auto;padding:16px 12px 24px;display:flex;flex-direction:column;gap:4px}.drawer h3{margin:12px 12px 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#5B6363}.drawer .sheetm a,.drawer .sheetm button{display:flex;align-items:center;min-height:48px;padding:0 12px;border-radius:8px;color:#2B2B2B;text-decoration:none;font:600 15px 'Montserrat',Helvetica,Arial,sans-serif;background:none;border:0;width:100%;text-align:left;cursor:pointer}.drawer .sheetm a:hover{background:#F6F8F8}.drawer .close{align-self:flex-end;width:44px!important;justify-content:center;padding:0!important}}
+.drawer:target,.menu-open .drawer{display:block;position:fixed;inset:0;z-index:50}.drawer .ov{position:absolute;inset:0;background:rgba(13,27,29,.45)}.drawer .sheetm{position:absolute;top:0;bottom:0;left:0;width:min(84vw,320px);background:#FFFFFF;overflow-y:auto;padding:16px 12px 24px;display:flex;flex-direction:column;gap:4px}.drawer h3{margin:12px 12px 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#5B6363}.drawer .sheetm a,.drawer .sheetm button{display:flex;align-items:center;min-height:48px;padding:0 12px;border-radius:8px;color:#2B2B2B;text-decoration:none;font:600 15px 'Montserrat',Helvetica,Arial,sans-serif;background:none;border:0;width:100%;text-align:left;cursor:pointer}.drawer .sheetm a:hover{background:#F6F8F8}.drawer .close{align-self:flex-end;width:44px!important;justify-content:center;padding:0!important}}
 @media (max-width:720px){.code{grid-template-columns:76px minmax(0,1fr)}.code a{text-align:left;min-width:0}.code a:first-of-type{grid-column:2}.code a:last-of-type{grid-column:2}
 .twin{right:16px;bottom:16px}.find{gap:8px}.find .btn{padding:0 16px}.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}.tabs a{flex:none}.files{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}main{padding:24px 16px}footer .col a{padding:2px 0}h1{font-size:26px;line-height:32px}footer .in,footer .bar div{padding-left:16px;padding-right:16px}}
 @keyframes pageIn{from{opacity:0}}
@@ -175,12 +171,6 @@ main{animation:pageIn .2s ease-out}.swapped main{animation:none}
 #viewer .first{display:block;width:min(900px,calc(100% - 36px));margin:18px auto;box-shadow:0 2px 14px rgba(13,27,29,.18);background:#FFFFFF}
 @media (prefers-reduced-motion: reduce){main{animation:none}.course,.sheet,.nav>a.link,.modes a{transition:none}.menu .drop,#wait{animation:none;transition:none}}
 `;
-
-/** The same bell as on Crispr One's pages. */
-function bell(u: PageUser): Raw {
-  const label = u.unread ? `Inbox, ${u.unread} unread` : 'Inbox';
-  return html`<a class="bell" href="${u.inbox}" aria-label="${label}" title="${label}"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${u.unread ? html`<b>${u.unread > 99 ? '99+' : u.unread}</b>` : ''}</a>`;
-}
 
 function initials(name: string): string {
   return name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
@@ -206,7 +196,7 @@ export function page(opts: { title: string; user?: PageUser; mode?: 'pyq' | 'mat
   <nav class="nav" aria-label="Main">${staff ? html`<a class="link on" href="/moderate" aria-current="page">Library requests</a><a class="link out" href="/">Library</a>` : html`${link(opts.homeUrl, 'Crispr One', 'home', true)}${link('/docs', 'Docs', 'docs')}${link(home('/help'), 'Help', 'help')}`}<span class="gap"></span>
     <div class="right">${u ? html`${staff ? '' : html`<details class="menu ups"><summary><span class="upbtn">Upload <svg width="10" height="7" viewBox="0 0 10 7" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></summary><div class="drop">
       <a class="two" href="/upload?side=pyq">Question paper (PYQ)<small>PDF or photographs of the paper</small></a><a class="two" href="/upload?side=material">Course material<small>Notes, slides, assignments, lab files</small></a></div></details>`}
-    ${bell(u)}<details class="menu"><summary aria-label="Account menu"><span class="av" aria-hidden="true">${initials(u.name)}</span></summary><div class="drop">
+    <details class="menu"><summary aria-label="Account menu"><span class="av" aria-hidden="true">${initials(u.name)}</span></summary><div class="drop">
       <p><b>${u.name}</b><br>${role}</p>${staff ? '' : html`<a href="/my">My uploads</a>`}<a href="${home('/account')}">Account</a>
       <form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="${u.csrf}"><button type="submit">Sign out</button></form></div></details>`
       : html`<a class="btn dark sm" href="/login">Sign in</a>`}</div>
