@@ -68,7 +68,7 @@ def _prepare(src: str, out: str, spec: dict) -> dict:
             page_src, _ = clean_image(src, detected, out)
         clean = os.path.join(out, "clean.pdf")
         r = standardize(page_src, clean, title=spec.get("title", ""), max_pages=int(spec.get("max_pages", 2000)),
-                        text_max_chars=max_chars, image=detected != d.PDF)
+                        text_max_chars=max_chars, image=detected != d.PDF, whole=bool(spec.get("finished")) and detected == d.PDF)
         if r.blank_pages == r.pages:
             raise Rejected("blank_file", "every page is empty")
         thumbnail(clean, os.path.join(out, "thumb.png"))

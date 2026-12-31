@@ -108,6 +108,7 @@ def _run(envelope: dict, row: dict, jobdir: Path, cfg: Config, store: Storage) -
     spec = {
         "declared_type": row["content_type"],
         "title": row["title"], "max_pages": cfg.max_pages, "text_max_chars": cfg.text_max_chars,
+        "finished": bool(row["checks"].get("finished")),        # archive files that carry their footer already
     }
     sandbox = SandboxConfig(timeout_seconds=cfg.sandbox_timeout, cpu_seconds=cfg.sandbox_cpu, memory_bytes=cfg.sandbox_memory)
     try:

@@ -4,6 +4,7 @@
  * Sets are in order of trust: when two sets have the same paper, the first one is taken and the other is listed for a person.
  * With --apply every file is (1) scanned with ClamAV here, and refused without a clear "clean", (2) put into quarantine like an upload, where the
  * workers scan it again, rebuild it and read it, (3) shown to a moderator. Nothing is published by this program.
+ * --finished: the PDFs have their footer (name and quote) already: pages stay as they are, nothing is printed on them.
  * map.csv, for course material:  folder;course;type;year   (folder below --root; type: notes slides assignment lab book other)
  */
 import { createHash } from 'node:crypto';
@@ -21,7 +22,7 @@ import { materialFacts, paperFacts } from '../web/drafts.js';
 import { scan } from './clamav.js';
 
 export interface Line { path: string; decision: 'take' | 'imported' | 'double' | 'other copy' | 'ask' | 'excluded' | 'refused' | 'error'; why: string; course: string; year: string; exam: string; sha256: string; size: number; upload: string }
-export interface Options { root: string; sets: string[]; material?: { folder: string; course: string; type: string; year: number }[]; apply: boolean; limit?: number }
+export interface Options { root: string; sets: string[]; material?: { folder: string; course: string; type: string; year: number }[]; apply: boolean; limit?: number; finished?: boolean }
 export interface Deps { config: Config; pool: pg.Pool; store: ObjectStore; scan(file: Buffer): Promise<string | undefined>; pause?: () => Promise<void> }
 
 /** every real file below a folder, hidden ones too; links are not followed */
@@ -80,7 +81,7 @@ export async function run(d: Deps, o: Options): Promise<Line[]> {
       const found = await d.scan(file);
       if (found) { is('refused', `virus scanner: ${found}`); continue; }
       await d.pause?.();
-      const made = await createUpload(d, ARCHIVE, { course: facts.course, title: facts.title, semester: facts.semester, year: facts.year, type: facts.type, examType: paper?.exam, filename: basename(path) }, file, false, false);
+      const made = await createUpload(d, ARCHIVE, { course: facts.course, title: facts.title, semester: facts.semester, year: facts.year, type: facts.type, examType: paper?.exam, filename: basename(path), finished: o.finished }, file, false, false);
       taken++;
       line.upload = made.id;
       is('imported', 'waits for the file checks and then for a moderator');
@@ -108,7 +109,7 @@ export function report(lines: Line[], applied: boolean): { csv: string; text: st
 }
 
 async function main(): Promise<number> {
-  const { values: v } = parseArgs({ options: { root: { type: 'string' }, set: { type: 'string', multiple: true }, material: { type: 'string' }, out: { type: 'string' }, apply: { type: 'boolean' }, limit: { type: 'string' } } });
+  const { values: v } = parseArgs({ options: { root: { type: 'string' }, set: { type: 'string', multiple: true }, material: { type: 'string' }, out: { type: 'string' }, apply: { type: 'boolean' }, finished: { type: 'boolean' }, limit: { type: 'string' } } });
   if (!v.root || !(v.set?.length || v.material)) throw new Error('usage: import.js --root DIR --set FOLDER [--set FOLDER] [--material map.csv] [--out DIR] [--apply] [--limit N]');
   const config = loadConfig();
   const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 3 });
@@ -124,7 +125,7 @@ async function main(): Promise<number> {
       scan: (f) => scan(f, process.env.CLAMAV_HOST ?? 'clamav', Number(process.env.CLAMAV_PORT ?? 3310)),
       // students first: never more than a few archive files in the line in front of them
       pause: async () => { while (Number((await pool.query(`SELECT count(*) AS n FROM uploads.uploads WHERE user_id = $1 AND status = 'uploaded'`, [ARCHIVE_ID])).rows[0].n) >= 5) await wait(2000); },
-    }, { root: v.root, sets: v.set ?? [], material, apply: !!v.apply, limit: v.limit ? Number(v.limit) : undefined });
+    }, { root: v.root, sets: v.set ?? [], material, apply: !!v.apply, finished: !!v.finished, limit: v.limit ? Number(v.limit) : undefined });
     const r = report(lines, !!v.apply);
     process.stdout.write(r.text);
     if (v.out) {

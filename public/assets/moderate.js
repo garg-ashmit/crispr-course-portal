@@ -78,7 +78,8 @@ class Panel {
   check() {
     let bad = false;
     for (const f of [this.name, this.quote]) { const b = hasBlocked(f.value); f.classList.toggle('badword', b); bad ||= b; }
-    const empty = this.pdf && (!this.name.value.trim() || !this.quote.value.trim());
+    const none = !this.p.dataset.name && !this.p.dataset.quote && !this.edited();          // files of the archive have no name and no quote of their own
+    const empty = this.pdf && !none && (!this.name.value.trim() || !this.quote.value.trim());
     this.view.foot(this.name.value, this.quote.value);
     const long = this.edited() && !fits(this.name.value, this.quote.value);
     const left = this.need.filter((n) => !this.seen.has(n));

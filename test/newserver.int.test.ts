@@ -11,6 +11,7 @@ import { approve } from '../src/content/service.js';
 import { Poison, parseUserDeleted } from '../src/events/consumer.js';
 import { ERASED_NAME, eraseUser } from '../src/people/erase.js';
 import { run } from '../src/tools/import.js';
+import { publishArchive } from '../src/tools/publish-archive.js';
 import { createSession, loadSession, unseal, type SignIn } from '../src/web/auth.js';
 import { FakeStore, makeAuth, testConfig } from './helpers.js';
 
@@ -161,6 +162,21 @@ describe.skipIf(!url)('staff summary, sessions, deleted people, archive (databas
     expect(store.blobs.has(`quarantine/k/${published}`)).toBe(true); expect(rows[other].uploader_name).toBe('Aarav');
     expect((await pool.query('SELECT who FROM uploads.links')).rows).toEqual([{ who: ERASED_NAME }]);
     expect((await pool.query('SELECT 1 FROM ops.web_sessions')).rowCount).toBe(0);
+  });
+
+  it('archive files with a footer of their own: marked as finished, published together only when nothing speaks against it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cp-done-')); mkdirSync(join(root, 'A/CSE/CSL301/2021-22'), { recursive: true });
+    for (const n of ['S1', 'S2', 'EndSem']) writeFileSync(join(root, `A/CSE/CSL301/2021-22/CSL301_${n}.pdf`), `%PDF-1.4 done ${n}`);
+    const deps = { config: testConfig, pool, store, scan: async () => undefined };
+    await run(deps, { root, sets: ['A'], apply: true, finished: true });
+    expect((await pool.query(`SELECT count(*)::int AS n FROM uploads.uploads WHERE checks->>'finished' = 'true' AND year = 2021`)).rows[0].n).toBe(3);
+    await pool.query(`UPDATE uploads.uploads SET status = 'prepared', stamped_at = now(), read_at = now(), readability = 90, checks = checks || '{"clamav":"ok"}' WHERE year = 2021`);
+    await pool.query(`UPDATE uploads.uploads SET readability = 10 WHERE year = 2021 AND exam_type = 'sessional_2'`);
+    await expect(publishArchive(deps, { by: 'x', apply: true })).rejects.toThrow('--by');
+    expect((await publishArchive(deps, { by: mod, apply: false })).published).toHaveLength(2);
+    const r = await publishArchive(deps, { by: mod, apply: true }); expect(r.published).toHaveLength(2); expect(r.left).toEqual([expect.objectContaining({ why: 'blurry' })]);
+    expect((await pool.query(`SELECT count(*)::int AS n FROM moderation.audit_log WHERE detail->>'together' = 'true'`)).rows[0].n).toBe(2);
+    await pool.query('TRUNCATE uploads.uploads, ops.outbox CASCADE');
   });
 
   it('archive import: dry run changes nothing; apply scans first, takes no doubles, pays nobody', async () => {

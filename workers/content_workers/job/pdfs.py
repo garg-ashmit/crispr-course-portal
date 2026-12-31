@@ -146,23 +146,24 @@ def _save(pdf: pikepdf.Pdf, path: str, info: dict[str, str]) -> None:
     pdf.save(path, object_stream_mode=pikepdf.ObjectStreamMode.generate)
 
 
-def _place(out: pikepdf.Pdf, page: pikepdf.Page, reader: pdfium.PdfDocument | None, pno: int) -> tuple[Box, bool]:
-    """Puts a page on a new A4 page. Returns where it stands and whether a logo was cut off."""
+def _place(out: pikepdf.Pdf, page: pikepdf.Page, reader: pdfium.PdfDocument | None, pno: int, whole: bool = False) -> tuple[Box, bool]:
+    """Puts a page on a new A4 page. Returns where it stands and whether a logo was cut off. whole: the page has its footer already, nothing is covered."""
+    strip = 0.0 if whole else FOOTER_H
     page.trimbox = Array(_visible(page))                         # as_form_xobject takes the trim box; people see the crop box
     form = page.as_form_xobject()                                # /Rotate and /UserUnit end up in its matrix
     matrix = pikepdf.Matrix(form.Matrix) if "/Matrix" in form else pikepdf.Matrix()
     x0, y0, x1, y1 = seen = _box(form.BBox, matrix)
-    logo = _logo_top(reader, pno, matrix, seen)
+    logo = None if whole else _logo_top(reader, pno, matrix, seen)
     if logo is not None:
         y0 = logo
-    s = min(A4_W / (x1 - x0), USABLE_H / (y1 - y0))
+    s = min(A4_W / (x1 - x0), (A4_H - strip) / (y1 - y0))
     w, h = (x1 - x0) * s, (y1 - y0) * s
-    left, low = (A4_W - w) / 2, FOOTER_H + (USABLE_H - h) / 2
+    left, low = (A4_W - w) / 2, strip + (A4_H - strip - h) / 2
     new = out.add_blank_page(page_size=(A4_W, A4_H))
     new.obj.Resources = Dictionary(XObject=Dictionary(Page=out.copy_foreign(form)))
     new.obj.Contents = out.make_stream(
         f"q {s:.6f} 0 0 {s:.6f} {left - x0 * s:.4f} {low - y0 * s:.4f} cm {x0:.4f} {y0:.4f} {x1 - x0:.4f} {y1 - y0:.4f} re W n /Page Do Q\n"
-        f"q 1 1 1 rg 0 0 {A4_W:g} {FOOTER_H:g} re f Q\n".encode())
+        f"{'' if whole else f'q 1 1 1 rg 0 0 {A4_W:g} {FOOTER_H:g} re f Q'}\n".encode())
     return (left, low, left + w, low + h), logo is not None
 
 
@@ -194,7 +195,7 @@ def _is_blank(page: pdfium.PdfPage, at: Box) -> bool:
     return not data or data[int(len(data) * 0.998)] - data[int(len(data) * 0.002)] < 24
 
 
-def standardize(src_path: str, out_path: str, *, title: str, max_pages: int, text_max_chars: int, image: bool = False) -> PdfResult:
+def standardize(src_path: str, out_path: str, *, title: str, max_pages: int, text_max_chars: int, image: bool = False, whole: bool = False) -> PdfResult:
     """Rebuild on A4 with an EMPTY footer strip. The name and quote come later (stamp), once the uploader has chosen them."""
     reader = None
     if image:                                                    # a photo of a paper becomes a one-page PDF
@@ -227,7 +228,7 @@ def standardize(src_path: str, out_path: str, *, title: str, max_pages: int, tex
         with pikepdf.new() as out:
             for pno in range(n):
                 try:
-                    at, logo = _place(out, src.pages[pno], reader, pno)
+                    at, logo = _place(out, src.pages[pno], reader, pno, whole)
                 except Exception as e:
                     raise Rejected("corrupt_file", f"page {pno + 1} cannot be processed: {e}") from e
                 places.append(at)

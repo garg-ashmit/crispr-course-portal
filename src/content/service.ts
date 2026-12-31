@@ -67,6 +67,8 @@ export interface UploadMeta {
   /** printed in the footer strip of the standardized PDF; both optional */
   footerQuote?: string;
   footerAuthor?: string;
+  /** archive only: the pages carry a name and a quote already, nothing is printed over them */
+  finished?: boolean;
 }
 
 export function validateMeta(m: Record<string, unknown>): UploadMeta {
@@ -125,11 +127,11 @@ export async function createUpload(
       await c.query(
         `INSERT INTO uploads.uploads (id, user_id, course, semester, year, type, exam_type, title, original_name, content_type,
                                       size_bytes, bucket, object_key, sha256, duplicate_of, uploader_name, uploader_roles,
-                                      footer_quote, footer_author, uploader_student_id, submitted_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $21 THEN NULL ELSE now() END)`,
+                                      footer_quote, footer_author, uploader_student_id, submitted_at, checks)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, CASE WHEN $21 THEN NULL ELSE now() END, $22)`,
         [id, user.sub, meta.course, meta.semester, meta.year, meta.type, meta.examType ?? null, meta.title, name, contentType,
           file.length, config.quarantineBucket, key, sha256, dup.rows[0]?.id ?? null, displayName(user), user.roles,
-          meta.footerQuote ?? null, meta.footerAuthor ?? null, studentId(user) ?? null, draft]);
+          meta.footerQuote ?? null, meta.footerAuthor ?? null, studentId(user) ?? null, draft, JSON.stringify(meta.finished ? { finished: true } : {})]);
       await c.query(`INSERT INTO ops.outbox (type, data) VALUES ('upload.received', $1)`, [JSON.stringify({
         upload_id: id, user_id: user.sub, bucket: config.quarantineBucket, key, size_bytes: file.length, content_type: contentType,
       })]);
@@ -248,7 +250,7 @@ export function isTokenExempt(roles: string[], exempt: string[]): boolean {
  * upload.approved outbox event and the ledger earn request (skipped for token-exempt uploaders: teachers never earn).
  */
 export async function approve(
-  deps: { config: Config; pool: Pool; store: ObjectStore }, mod: User, id: string, how: { seen?: number[]; ticked?: string[]; replace?: boolean } = {},
+  deps: { config: Config; pool: Pool; store: ObjectStore }, mod: User, id: string, how: { seen?: number[]; ticked?: string[]; replace?: boolean; together?: boolean } = {},
 ): Promise<void> {
   const { config, pool, store } = deps;
   assertModerator(mod, config);
@@ -260,7 +262,9 @@ export async function approve(
     throw new HttpProblem(409, 'not_scanned', 'This file was never scanned', 'It arrived before the file checks existed. Reject it and ask for a new upload.');
   }
   if (!pre.submitted_at || !pre.stamped_at) throw new HttpProblem(409, 'not_reviewable', 'This upload is not finished yet');
-  assertReviewed(pre, how.seen ?? [], how.ticked ?? []);
+  // archive files published together by an admin on the server (src/tools/publish-archive.ts): only without any warning; the log says so
+  if (!how.together) assertReviewed(pre, how.seen ?? [], how.ticked ?? []);
+  else if (pre.user_id !== ARCHIVE_ID || !pre.read_at || warnings(pre).length) throw new HttpProblem(409, 'needs_review', 'A person has to look at this file');
   const slot = (u: UploadRow) => u.type === 'pyq' && !!u.exam_type && u.exam_type !== 'other';
   const taken = () => new HttpProblem(409, 'exists', 'This paper is already published', 'Publish this copy instead of it, or mark this one as a good effort.');
   if (slot(pre) && !how.replace && await paperAt(pool, pre.course, pre.year, pre.exam_type!)) throw taken();
@@ -278,7 +282,7 @@ export async function approve(
         WHERE id = $1`, [id, mod.sub, config.publishedBucket, u.object_key]).catch((e: { code?: string }) => { throw e.code === '23505' ? taken() : e; });
     await c.query(`INSERT INTO moderation.decisions (upload_id, moderator_id, decision) VALUES ($1, $2, 'approved')`, [id, mod.sub]);
     await c.query(`INSERT INTO moderation.audit_log (actor_id, action, upload_id, detail) VALUES ($1, 'approve', $2, $3)`,
-      [mod.sub, id, JSON.stringify({ ticked: warnings(u).map((w) => w.key), pages_seen: pagesToSee(u).length, ...(before ? { replaced: before.id } : {}) })]);
+      [mod.sub, id, JSON.stringify({ ticked: warnings(u).map((w) => w.key), pages_seen: how.together ? 0 : pagesToSee(u).length, ...(how.together ? { together: true } : {}), ...(before ? { replaced: before.id } : {}) })]);
     // the archive is nobody: no message, no tokens
     const archive = u.user_id === ARCHIVE_ID;
     if (!archive) await c.query(`INSERT INTO ops.outbox (type, data) VALUES ('upload.approved', $1)`, [JSON.stringify({
